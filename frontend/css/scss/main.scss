@@ -1,0 +1,12 @@
+// ============================================
+// MAIN.SCSS — точка входа
+// @import даёт доступ к переменным везде
+// ============================================
+
+@import 'variables';   // 1. Токены
+@import 'mixins';      // 2. Миксины
+@import 'reset';       // 3. Сброс
+@import 'typography';  // 4. Типографика
+@import 'layout';      // 5. Header, footer, container
+@import 'components';  // 6. Кнопки, карточки, формы, модал
+@import 'pages';       // 7. Все страницы

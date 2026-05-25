@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Статья — ROMANSTORE ГИД</title>
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+
+<div class="page-wrapper">
+  <div class="page-content">
+
+    <header class="header">
+      <a href="articles.html" class="header__logo">Назад</a>
+      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
+    </header>
+
+    <!-- Article Hero -->
+    <div class="article-detail__hero">
+      <img class="article-detail__img" id="article-img" src="" alt="" />
+      <div class="article-detail__card">
+        <span class="article-detail__tag" id="article-tag">Статья</span>
+        <h1 class="article-detail__title" id="article-title">Загрузка...</h1>
+        <p class="article-detail__subtitle" id="article-subtitle"></p>
+      </div>
+    </div>
+
+    <!-- Article Body -->
+    <div class="article-detail__body">
+      <!-- Partner badge -->
+      <div class="article-detail__partner" id="article-partner" style="display:none;">
+        <div class="article-detail__partner-logo"></div>
+        <div>
+          <div class="article-detail__partner-name" id="article-partner-name"></div>
+          <div class="article-detail__partner-label">Партнёрский материал</div>
+        </div>
+      </div>
+
+      <!-- Content -->
+      <div class="article-content" id="article-content">
+        <!-- JS render -->
+      </div>
+    </div>
+
+    <!-- Recommended doctors -->
+    <section class="article-doctors fade-in">
+      <h2 class="article-doctors__title">Специалисты, которые помогут</h2>
+      <div class="doctors-list" id="article-doctors-list">
+        <!-- JS render -->
+      </div>
+    </section>
+
+    <!-- Bottom CTA -->
+    <div style="padding: 0 20px 32px; display:flex; flex-direction:column; gap:12px;" class="fade-in">
+      <a href="specialists.html" class="btn btn--primary btn--full">Подобрать специалиста</a>
+      <a href="https://www.ozon.ru" target="_blank" rel="noopener noreferrer" class="btn btn--secondary btn--full">Магазин ROMANSTORE</a>
+      <a href="articles.html" class="btn btn--secondary btn--full">Смотреть все материалы</a>
+    </div>
+
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="footer__logo">ROMANSTORE — ГИД</div>
+  <div class="footer__links">
+    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
+    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
+    <a href="consent.html" class="footer__link">Согласие на обработку данных</a>
+  </div>
+  <a href="feedback.html" class="footer__link">Обратная связь</a>
+  <div class="footer__disclaimer">
+    ROMANSTORE — ГИД является информационной платформой и не оказывает медицинские услуги.
+    Все материалы носят ознакомительный характер. Ответственность за медицинские решения несёт специалист.
+  </div>
+  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
+</footer>
+
+<script type="module" src="js/pages/ArticleDetailPage.js"></script>
+</body>
+</html>

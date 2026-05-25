@@ -1,0 +1,160 @@
+// ============================================
+// LAYOUT
+// ============================================
+body {
+  background-color: $c-bg;
+  background-image: url('../assets/images/bg-texture.png');
+  background-size: cover;
+  background-attachment: fixed;
+
+  @media (max-width: 768px) {
+    background-attachment: scroll;
+  }
+  background-position: center;
+}
+.page-wrapper {
+  min-height: 100vh;
+  position: relative;
+  
+
+  &::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: rgba(245, 237, 227, 0.55);
+    pointer-events: none;
+    z-index: 0;
+  }
+}
+
+.page-content {
+  position: relative;
+  z-index: 1;
+}
+
+.container {
+  width: 100%;
+  max-width: 390px;
+  margin: 0 auto;
+  padding: 0 $px-mobile;
+  @include md { max-width: 720px; }
+  @include lg { max-width: 960px; }
+}
+
+// --- Header ---
+
+.header-wrapper {
+  background-image: url('../assets/images/header-bg.jpg');
+  background-color: #0E0907;
+    background-size: 500px auto;
+  background-position: center;
+  background-repeat: no-repeat;
+
+  @include md {
+    background-color: #0E0907;
+    background-size: 500px auto;
+  }
+  @include lg {
+    background-color: #0E0907;
+    background-size: 700px auto;
+    
+  }
+}
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid $c-border;
+  padding: $sp-20 ($px-mobile + 10px);
+  @include flex-center;
+  gap: ($sp-48 * 1.5);
+
+  @include md { padding: $sp-20 $px-tablet; gap: ($sp-48 * 5);}
+  @include lg { padding: $sp-20 $px-desktop; gap: ($sp-48 * 8);}
+
+  &__btn {
+    display: flex;
+    align-items: center;
+    gap: $sp-8;
+    background: none;
+    border: 1px solid $c-white;
+    border-radius: $r-full;
+    padding: $sp-10 $sp-16;
+    font-size: $fs-16;
+    font-weight: $fw-medium;
+    color: $c-white;
+    transition: background $tr;
+    white-space: nowrap;
+
+    &:hover { background: rgba(255, 255, 255, 0.15); }
+
+    img { width: 16px; height: 16px; }
+  }
+}
+
+// --- Footer ---
+
+.footer {
+  background: $c-primary-dark;
+  color: rgba(255, 255, 255, 0.85);
+  padding: $sp-32 $px-mobile $sp-24;
+  margin: 40px 0 0;
+
+  @include md {
+    padding: $sp-48 $px-tablet $sp-32;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: $sp-32;
+  }
+
+  @include lg { padding: 60px $px-desktop $sp-40; }
+
+  &__logo {
+    font-size: $fs-13;
+    font-weight: $fw-semibold;
+    color: $c-white;
+    margin-bottom: $sp-16;
+  }
+
+  &__links {
+    display: flex;
+    flex-direction: column;
+    gap: $sp-8;
+    margin-bottom: $sp-20;
+  }
+
+  &__link {
+    font-size: $fs-11;
+    color: rgba(255, 255, 255, 0.7);
+    transition: color $tr;
+    &:hover { color: $c-white; }
+  }
+
+  &__social-title {
+    font-size: $fs-11;
+    font-weight: $fw-semibold;
+    color: rgba(255, 255, 255, 0.9);
+    margin-bottom: $sp-8;
+    margin-top: $sp-4;
+  }
+
+  &__disclaimer {
+    font-size: $fs-10;
+    color: rgba(255, 255, 255, 0.45);
+    line-height: $lh-base;
+    margin-top: $sp-20;
+    padding-top: $sp-16;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    @include md { grid-column: 1 / -1; }
+  }
+
+  &__copy {
+    font-size: $fs-11;
+    color: rgba(255, 255, 255, 0.4);
+    margin-top: $sp-16;
+    text-align: center;
+    @include md { grid-column: 1 / -1; }
+  }
+}

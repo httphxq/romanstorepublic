@@ -1,0 +1,33 @@
+// ============================================
+// RESET
+// ============================================
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+img, svg { display: block; max-width: 100%; }
+
+a { text-decoration: none; color: inherit; font-size: $fs-16; font-weight: $fw-medium;}
+
+button {
+  font-family: $font;
+  cursor: pointer;
+  border: none;
+  background: none;
+}
+
+input, textarea, select {
+  font-family: $font;
+  border: none;
+  outline: none;
+}
+
+ul, ol { list-style: none; }

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Подбор специалиста — ROMANSTORE ГИД</title>
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+
+<div class="page-wrapper">
+  <div class="page-content">
+
+    <header class="header">
+      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
+    </header>
+
+    <section class="specialists-hero">
+      <h1 class="specialists-hero__title">Подбор специалиста — просто!</h1>
+      <p class="specialists-hero__sub">
+        Выберите категорию или пройдите подбор — мы поможем определить, что вам сейчас нужно
+      </p>
+    </section>
+
+    <!-- Categories -->
+    <div class="categories-list" id="categories-list">
+      <a href="results.html?category=planning" class="category-item">Планирование беременности</a>
+      <a href="results.html?category=pregnancy" class="category-item">Беременность и роды</a>
+      <a href="results.html?category=recovery" class="category-item">Восстановление после родов</a>
+      <a href="results.html?category=psychology" class="category-item">Психологическая поддержка</a>
+      <a href="results.html?category=nutrition" class="category-item">Питание и витамины</a>
+      <a href="results.html?category=breastfeeding" class="category-item">Грудное вскармливание и прикорм</a>
+      <a href="results.html?category=child" class="category-item">Здоровье ребёнка</a>
+      <a href="results.html?category=plastic" class="category-item">Пластическая хирургия</a>
+      <a href="results.html?category=other" class="category-item">Одежда и товары</a>
+    </div>
+
+    <!-- Все специалисты -->
+    <div class="all-specialists-btn fade-in">
+      <a href="all-doctors.html" class="btn btn--primary btn--full">
+        Все специалисты
+      </a>
+    </div>
+
+    <!-- Quiz CTA -->
+    <div class="quiz-cta-block fade-in">
+      <h3 class="quiz-cta-block__title">Сделаем выбор вместе?</h3>
+      <p class="quiz-cta-block__sub">
+        Ответьте на несколько вопросов — мы подберём специалистов под вашу ситуацию
+      </p>
+      <a href="quiz.html" class="btn btn--outline btn--full">Пройти подбор</a>
+    </div>
+
+    <!-- Articles for this page -->
+    <section class="articles-preview fade-in" style="margin-top:32px;">
+      <div class="articles-preview__header">
+        <h2 class="articles-preview__title">Специально для вас</h2>
+      </div>
+      <div class="articles-preview__slider" id="specialists-articles">
+        <!-- JS render -->
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="footer__logo">ROMANSTORE — ГИД</div>
+  <div class="footer__links">
+    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
+    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
+    <a href="consent.html" class="footer__link">Согласие на обработку данных</a>
+  </div>
+  <div>
+    <div class="footer__social-title">Мы в социальных сетях</div>
+    <div class="footer__links">
+      <a href="#" class="footer__link">Instagram</a>
+      <a href="#" class="footer__link">Telegram</a>
+    </div>
+  </div>
+  <a href="feedback.html" class="footer__link">Обратная связь</a>
+  <div class="footer__disclaimer">
+    ROMANSTORE — ГИД является информационной платформой и не оказывает медицинские услуги.
+    Все материалы носят ознакомительный характер. Ответственность за медицинские решения несёт специалист.
+  </div>
+  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
+</footer>
+
+<script type="module" src="js/pages/SpecialistsPage.js"></script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Обратная связь — ROMANSTORE ГИД</title>
+  <link rel="stylesheet" href="css/reset.css" /><link rel="stylesheet" href="css/variables.css" /><link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+<div class="page-wrapper"><div class="page-content">
+  <header class="header"><a href="index.html" class="header__logo">← На главную</a></header>
+  <div class="legal-page">
+    <h1 class="legal-page__title">Обратная связь</h1>
+    <p class="legal-page__date">Ответим в течение 48 часов</p>
+    <div style="margin-top:24px;">
+      <div class="form-group">
+        <label class="form-label">Ваше имя</label>
+        <input class="form-input" id="fb-name" type="text" placeholder="Имя" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Контакт для ответа</label>
+        <input class="form-input" id="fb-contact" type="text" placeholder="Email, Telegram или телефон" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Сообщение</label>
+        <textarea class="form-input" id="fb-message" rows="5" placeholder="Напишите ваш вопрос или пожелание..."></textarea>
+      </div>
+      <div class="form-checkbox">
+        <input type="checkbox" id="fb-consent" />
+        <label for="fb-consent">Согласен(а) на обработку персональных данных в соответствии с <a href="privacy.html">Политикой конфиденциальности</a></label>
+      </div>
+      <button class="btn btn--primary btn--full" id="fb-submit">Отправить</button>
+      <div id="fb-success" style="display:none;text-align:center;padding:24px 0;">
+        <div style="font-size:36px;margin-bottom:12px;">🌸</div>
+        <div style="font-size:16px;font-weight:700;color:var(--color-text);">Сообщение отправлено!</div>
+        <div style="font-size:13px;color:var(--color-text-light);margin-top:6px;">Ответим в течение 48 часов</div>
+      </div>
+    </div>
+  </div>
+</div></div>
+<footer class="footer">
+  <div class="footer__logo">ROMANSTORE — ГИД</div>
+  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
+</footer>
+<script type="module">
+  import { api } from './js/core/Api.js';
+  document.getElementById('fb-submit').addEventListener('click', async () => {
+    const name = document.getElementById('fb-name').value;
+    const contact = document.getElementById('fb-contact').value;
+    const message = document.getElementById('fb-message').value;
+    const consent = document.getElementById('fb-consent').checked;
+    if (!message || !consent) { alert('Заполните сообщение и дайте согласие'); return; }
+    try {
+      await api.submitLead({ firstName: name, contact, question: message, type: 'feedback' });
+      document.querySelector('.legal-page > div').style.display = 'none';
+      document.getElementById('fb-success').style.display = 'block';
+    } catch(e) { alert('Ошибка. Попробуйте позже.'); }
+  });
+</script>
+</body>
+</html>

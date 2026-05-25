@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Заявки — Админка</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+<div class="admin-layout">
+  <div class="sidebar" id="sidebar"></div>
+  <div class="main-content">
+    <div class="page-header">
+      <div class="page-title">Заявки</div>
+      <div class="page-subtitle">Запросы от пользователей сайта</div>
+    </div>
+
+    <div style="display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap;">
+      <button class="filter-btn active" data-status="">Все</button>
+      <button class="filter-btn" data-status="new">Новые</button>
+      <button class="filter-btn" data-status="processed">Обработанные</button>
+      <button class="filter-btn" data-status="closed">Закрытые</button>
+    </div>
+
+    <div class="table-card">
+      <div id="leads-count" style="font-size:13px;color:#A89080;margin-bottom:16px;"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Имя</th>
+              <th>Контакт</th>
+              <th>Врач</th>
+              <th>Тип</th>
+              <th>Статус</th>
+              <th>Дата</th>
+              <th>Действия</th>
+            </tr>
+          </thead>
+          <tbody id="leads-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Модальное окно просмотра заявки -->
+<div class="modal-overlay" id="lead-modal">
+  <div class="modal" style="max-width:500px;">
+    <button class="modal-close" onclick="closeLeadModal()">✕</button>
+    <div class="modal-title">Заявка</div>
+    <div id="lead-modal-content" style="display:flex;flex-direction:column;gap:12px;"></div>
+    <div style="margin-top:16px;">
+      <label class="form-label">Статус</label>
+      <select class="form-input" id="lead-modal-status" style="width:auto;">
+        <option value="new">Новая</option>
+        <option value="processed">Обработана</option>
+        <option value="closed">Закрыта</option>
+      </select>
+      <button class="btn-primary" style="margin-top:10px;" onclick="saveLeadStatus()">Сохранить статус</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
+if (!guardAdmin()) throw new Error('not auth');
+document.getElementById('sidebar').innerHTML = sidebarHTML('leads');
+
+const TYPE         = { book: '📅 Запись на приём', question: '❓ Вопрос', feedback: '📝 Отзыв' };
+const STATUS_LABELS = { new: 'Новая', processed: 'Обработана', closed: 'Закрыта' };
+const STATUS_CLASS  = { new: 'badge-new', processed: 'badge-processed', closed: 'badge-closed' };
+const CONTACT_METHOD = { phone: '📞 Телефон', telegram: '✈️ Telegram', whatsapp: '💬 WhatsApp' };
+
+let currentStatus = '';
+let currentLeadId = null;
+
+async function load() {
+  const data  = await adminApi.getLeads(currentStatus);
+  const leads = data?.leads || [];
+  document.getElementById('leads-count').textContent = `Всего: ${leads.length}`;
+
+  const tbody = document.getElementById('leads-tbody');
+  if (!leads.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#A89080;padding:32px;">Заявок пока нет</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = leads.map(l => `
+    <tr style="cursor:pointer;" onclick="openLeadModal(${l.id})">
+      <td>${l.id}</td>
+      <td><b>${[l.first_name, l.last_name].filter(Boolean).join(' ') || '—'}</b></td>
+      <td>
+        <div style="font-size:11px;color:#A89080;">${CONTACT_METHOD[l.contact_method] || l.contact_method || ''}</div>
+        <b>${l.contact}</b>
+      </td>
+      <td>${l.doctor_name || '<span style="opacity:.4">—</span>'}</td>
+      <td>${TYPE[l.type] || l.type}</td>
+      <td>
+        <span class="badge ${STATUS_CLASS[l.status] || ''}">
+          ${STATUS_LABELS[l.status] || l.status}
+        </span>
+      </td>
+      <td style="white-space:nowrap;">
+        ${new Date(l.created_at).toLocaleDateString('ru')}<br>
+        <span style="font-size:10px;color:#A89080;">
+          ${new Date(l.created_at).toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'})}
+        </span>
+      </td>
+      <td onclick="event.stopPropagation()">
+        <select class="form-input" style="font-size:11px;padding:4px 8px;width:auto;"
+                onchange="updateStatus(${l.id}, this.value)">
+          <option value="new"       ${l.status==='new'       ?'selected':''}>Новая</option>
+          <option value="processed" ${l.status==='processed' ?'selected':''}>Обработана</option>
+          <option value="closed"    ${l.status==='closed'    ?'selected':''}>Закрыта</option>
+        </select>
+      </td>
+    </tr>
+  `).join('');
+}
+
+// Открыть модалку с деталями заявки
+window.openLeadModal = async (id) => {
+  currentLeadId = id;
+  const data  = await adminApi.getLeads(currentStatus);
+  const leads = data?.leads || [];
+  const l = leads.find(x => x.id === id);
+  if (!l) return;
+
+  document.getElementById('lead-modal-status').value = l.status || 'new';
+
+  const rows = [
+    ['Тип заявки',  TYPE[l.type] || l.type],
+    ['Имя',         [l.first_name, l.last_name].filter(Boolean).join(' ') || '—'],
+    ['Способ связи', CONTACT_METHOD[l.contact_method] || l.contact_method || '—'],
+    ['Контакт',     l.contact],
+    ['Врач',        l.doctor_name || '—'],
+    ['Вопрос',      l.question || '—'],
+    ['Этап (опросник)', l.quiz_stage || '—'],
+    ['Категории (опросник)', (l.quiz_categories || []).join(', ') || '—'],
+    ['Дата',        new Date(l.created_at).toLocaleString('ru')],
+  ];
+
+  document.getElementById('lead-modal-content').innerHTML = rows.map(([label, value]) => `
+    <div style="border-bottom:1px solid #F0E8DF;padding-bottom:10px;">
+      <div style="font-size:11px;font-weight:600;color:#A89080;margin-bottom:3px;">${label}</div>
+      <div style="font-size:14px;color:#3D2B1F;line-height:1.5;">${value}</div>
+    </div>
+  `).join('');
+
+  document.getElementById('lead-modal').classList.add('active');
+};
+
+window.closeLeadModal = () => {
+  document.getElementById('lead-modal').classList.remove('active');
+  currentLeadId = null;
+};
+
+window.saveLeadStatus = async () => {
+  if (!currentLeadId) return;
+  const status = document.getElementById('lead-modal-status').value;
+  await adminApi.updateLeadStatus(currentLeadId, status);
+  closeLeadModal();
+  load();
+};
+
+window.updateStatus = async (id, status) => {
+  await adminApi.updateLeadStatus(id, status);
+  load();
+};
+
+// Закрыть по клику на фон
+document.getElementById('lead-modal').addEventListener('click', (e) => {
+  if (e.target === document.getElementById('lead-modal')) closeLeadModal();
+});
+
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentStatus = btn.dataset.status;
+    load();
+  });
+});
+
+load();
+</script>
+</body>
+</html>

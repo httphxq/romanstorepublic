@@ -1,0 +1,85 @@
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../assets/fonts/Montserrat-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../assets/fonts/Montserrat-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../assets/fonts/Montserrat-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../assets/fonts/Montserrat-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../assets/fonts/Montserrat-ExtraBold.ttf') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Colors from mockup */
+  --color-bg: #F5EDE3;
+  --color-bg-dark: #7B6354;
+  --color-primary: #8B6F5E;
+  --color-primary-dark: #6B5040;
+  --color-accent: #C4A882;
+  --color-white: #FFFFFF;
+  --color-text: #3D2B1F;
+  --color-text-light: #7B6354;
+  --color-text-muted: #A89080;
+  --color-card: rgba(255, 255, 255, 0.85);
+  --color-card-hover: rgba(255, 255, 255, 0.95);
+  --color-border: rgba(139, 111, 94, 0.2);
+  --color-tag-bg: rgba(255,255,255,0.6);
+
+  /* Typography */
+  --font-main: 'Montserrat', sans-serif;
+
+  /* Spacing */
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+  --spacing-xl: 32px;
+  --spacing-2xl: 48px;
+  --spacing-3xl: 64px;
+
+  /* Border radius */
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+  --radius-full: 100px;
+
+  /* Shadows */
+  --shadow-sm: 0 2px 8px rgba(90, 60, 40, 0.08);
+  --shadow-md: 0 4px 20px rgba(90, 60, 40, 0.12);
+  --shadow-lg: 0 8px 40px rgba(90, 60, 40, 0.16);
+
+  /* Transitions */
+  --transition-fast: 0.2s ease;
+  --transition-mid: 0.3s ease;
+  --transition-slow: 0.5s ease;
+}

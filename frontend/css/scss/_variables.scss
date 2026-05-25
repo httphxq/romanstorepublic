@@ -1,0 +1,87 @@
+// ============================================
+// VARIABLES — все значения в одном месте
+// ============================================
+
+// --- Цвета ---
+$c-bg:           #F5EDE3;
+$c-bg-dark:      #7B6354;
+$c-primary:      #8B6F5E;
+$c-primary-dark: #6B5040;
+$c-accent:       #C4A882;
+$c-white:        #FFFFFF;
+$c-text:         #3D2B1F;
+$c-text-light:   #7B6354;
+$c-text-muted:   #A89080;
+$c-border:       rgba(139, 111, 94, 0.2);
+$c-card:         rgba(255, 255, 255, 0.85);
+$c-card-light:   rgba(255, 255, 255, 0.7);
+
+// --- Шрифт ---
+$font: 'Montserrat', sans-serif;
+
+// Размеры — из твоего скомпилированного CSS
+$fs-10: 10px;
+$fs-11: 11px;
+$fs-13: 13px;   // base
+$fs-14: 14px;
+$fs-16: 16px;
+$fs-18: 18px;
+$fs-20: 20px;
+$fs-22: 22px;
+$fs-24: 24px;
+$fs-32: 32px;
+$fs-44: 44px;
+$fs-52: 52px;
+
+// Веса
+$fw-light:     300;
+$fw-regular:   400;
+$fw-medium:    500;
+$fw-semibold:  600;
+$fw-bold:      700;
+$fw-extrabold: 800;
+
+// Line heights
+$lh-tight:   1.2;
+$lh-normal:  1.4;
+$lh-base:    1.6;
+$lh-loose:   1.8;
+
+// --- Отступы ---
+$sp-4:  4px;
+$sp-8:  8px;
+$sp-10: 10px;
+$sp-12: 12px;
+$sp-14: 14px;
+$sp-16: 16px;
+$sp-20: 20px;
+$sp-24: 24px;
+$sp-28: 28px;
+$sp-32: 32px;
+$sp-36: 36px;
+$sp-40: 40px;
+$sp-48: 48px;
+
+// --- Скруглления ---
+$r-sm:   8px;
+$r-md:   16px;
+$r-lg:   24px;
+$r-xl:   32px;
+$r-full: 100px;
+
+// --- Тени ---
+$shadow-sm: 0 2px 8px rgba(90, 60, 40, 0.08);
+$shadow-md: 0 4px 20px rgba(90, 60, 40, 0.12);
+
+// --- Переходы ---
+$tr: 0.2s ease;
+$tr-mid: 0.3s ease;
+
+// --- Брейкпоинты ---
+$bp-md: 768px;
+$bp-lg: 1024px;
+
+// --- Паддинги контейнера по брейкпоинтам ---
+$px-mobile:  25px;
+$px-tablet:  50px;
+$px-desktop: 200px;

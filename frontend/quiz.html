@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Подбор специалиста — ROMANSTORE ГИД</title>
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+
+<div class="page-wrapper">
+  <div class="page-content">
+
+    <header class="header">
+      <a href="specialists.html" class="header__logo">Назад</a>
+      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
+    </header>
+
+    <section class="quiz-page">
+      <div class="quiz-page__header">
+        <h1 class="quiz-page__title">Подберём специалиста под вашу ситуацию</h1>
+        <p class="quiz-page__sub">Это займёт меньше минуты</p>
+      </div>
+
+      <!-- Progress -->
+      <div class="quiz-progress">
+        <div class="quiz-progress__dot active"></div>
+        <div class="quiz-progress__dot"></div>
+      </div>
+
+      <!-- Quiz container -->
+      <div id="quiz-container">
+
+        <!-- Slide 1: Stage -->
+        <div class="quiz-slide active" data-step="0" data-multi="false">
+          <div class="quiz-card">
+            <div class="quiz-card__question">На каком этапе вы сейчас?</div>
+            <div class="quiz-options">
+              <div class="quiz-option" data-value="planning">
+                <div class="quiz-option__radio"></div>
+                <span class="quiz-option__label">Я только планирую беременность</span>
+              </div>
+              <div class="quiz-option" data-value="pregnancy">
+                <div class="quiz-option__radio"></div>
+                <span class="quiz-option__label">Я уже беременна</span>
+              </div>
+              <div class="quiz-option" data-value="motherhood">
+                <div class="quiz-option__radio"></div>
+                <span class="quiz-option__label">Я уже Мама</span>
+              </div>
+            </div>
+            <p class="quiz-card__hint">Это поможет точнее подобрать специалистов</p>
+            <button class="btn btn--primary btn--full quiz-next-btn">Далее</button>
+          </div>
+        </div>
+
+        <!-- Slide 2: Categories -->
+        <div class="quiz-slide" data-step="1" data-multi="true">
+          <div class="quiz-card">
+            <div class="quiz-card__question">Что сейчас для вас более важно?</div>
+            <div class="quiz-options">
+              <div class="quiz-option" data-value="health">
+                <div class="quiz-option__radio"></div>
+                <span class="quiz-option__label">Проверить здоровье</span>
+              </div>
+              <div class="quiz-option" data-value="doctor">
+                <div class="quiz-option__radio"></div>
+                <span class="quiz-option__label">Найти врача</span>
+              </div>
+              <div class="quiz-option" data-value="nutrition">
+                <div class="quiz-option__radio"></div>
+                <span class="quiz-option__label">Питание и витамины</span>
+              </div>
+              <div class="quiz-option" data-value="psychology">
+                <div class="quiz-option__radio"></div>
+                <span class="quiz-option__label">Психологическое состояние</span>
+              </div>
+              <div class="quiz-option" data-value="recovery">
+                <div class="quiz-option__radio"></div>
+                <span class="quiz-option__label">Восстановление после родов</span>
+              </div>
+            </div>
+            <p class="quiz-card__hint">Можно выбрать несколько вариантов</p>
+            <button class="btn btn--primary btn--full quiz-next-btn">Далее</button>
+          </div>
+        </div>
+
+      </div><!-- /quiz-container -->
+
+      <!-- Thinking screen -->
+      <div class="quiz-thinking" id="quiz-thinking">
+        <div class="quiz-thinking__card">
+          <h2 class="quiz-thinking__title">Думаем...</h2>
+          <p class="quiz-thinking__sub">Подбираем специалистов под ваш запрос</p>
+          <div class="quiz-thinking__dots">
+            <div class="quiz-thinking__dot"></div>
+            <div class="quiz-thinking__dot"></div>
+            <div class="quiz-thinking__dot"></div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="footer__logo">ROMANSTORE — ГИД</div>
+  <div class="footer__links">
+    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
+    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
+    <a href="consent.html" class="footer__link">Согласие на обработку данных</a>
+  </div>
+  <a href="feedback.html" class="footer__link">Обратная связь</a>
+  <div class="footer__disclaimer">
+    ROMANSTORE — ГИД является информационной платформой и не оказывает медицинские услуги.
+    Все материалы носят ознакомительный характер. Ответственность за медицинские решения несёт специалист.
+  </div>
+  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
+</footer>
+
+<script type="module" src="js/pages/QuizPage.js"></script>
+</body>
+</html>

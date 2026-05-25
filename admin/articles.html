@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Статьи — Админка</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+<div class="admin-layout">
+  <div class="sidebar" id="sidebar"></div>
+  <div class="main-content">
+    <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div class="page-title">Статьи</div>
+        <div class="page-subtitle">Информационные и партнёрские материалы</div>
+      </div>
+      <button class="btn-primary" style="width:auto;" onclick="openAddModal()">+ Добавить статью</button>
+    </div>
+
+    <!-- Пояснение про featured -->
+    <div style="background:#FDF8F3;border:1px solid #E8D5C0;border-radius:12px;padding:14px 18px;margin-bottom:20px;font-size:13px;color:#7A6050;line-height:1.6;">
+      <b>Логика приоритетности статей:</b><br>
+      ⭐ <b>Рекомендованная (Featured)</b> — появляется в лентах «Рекомендуем» и «Специально для вас» на главной и на странице специалистов.<br>
+      📄 <b>Обычная (Standard)</b> — видна только на странице «Все статьи», в ленту рекомендаций не попадает.
+    </div>
+
+    <div class="table-card">
+      <div id="articles-count" style="font-size:13px;color:#A89080;margin-bottom:16px;"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>Заголовок</th><th>Тег</th>
+              <th>Партнёр</th><th>Приоритет</th><th>Дата</th><th>Действия</th>
+            </tr>
+          </thead>
+          <tbody id="articles-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-overlay" id="article-modal">
+  <div class="modal" style="max-height:90vh;overflow-y:auto;">
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <div class="modal-title" id="modal-title">Добавить статью</div>
+    <div id="modal-error" class="error-msg"></div>
+    <input type="hidden" id="a-id" />
+
+    <div class="form-group">
+      <label class="form-label">Заголовок *</label>
+      <input class="form-input" id="a-title" placeholder="Заголовок статьи" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Подзаголовок</label>
+      <input class="form-input" id="a-subtitle" />
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="form-group">
+        <label class="form-label">Тег</label>
+        <select class="form-input" id="a-tag">
+          <option value="Планирование">Планирование</option>
+          <option value="Беременность">Беременность</option>
+          <option value="Материнство">Материнство</option>
+          <option value="Питание">Питание</option>
+          <option value="Психология">Психология</option>
+          <option value="Здоровье">Здоровье</option>
+          <option value="Восстановление">Восстановление</option>
+          <option value="ГВ">Грудное вскармливание</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">
+          Приоритет
+          <span style="font-size:11px;color:#A89080;display:block;font-weight:400;">
+            Featured = попадает в ленту рекомендаций
+          </span>
+        </label>
+        <select class="form-input" id="a-featured">
+          <option value="true">⭐ Рекомендованная (Featured)</option>
+          <option value="false" selected>📄 Обычная (Standard)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Партнёр / бренд</label>
+        <input class="form-input" id="a-partner" placeholder="Мать и Дитя" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Логотип партнёра (URL)</label>
+        <input class="form-input" id="a-logo" placeholder="https://..." />
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Фото статьи (URL)</label>
+        <input class="form-input" id="a-image" placeholder="https://..." />
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Краткое описание (для карточки)</label>
+      <textarea class="form-input" id="a-excerpt" rows="2" placeholder="Краткое описание..."></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Полный текст статьи (HTML)</label>
+      <textarea class="form-input" id="a-content" rows="8" placeholder="<p>Текст статьи...</p>"></textarea>
+    </div>
+
+    <button class="btn-primary" style="margin-top:16px;" onclick="saveArticle()">Сохранить</button>
+  </div>
+</div>
+
+<script type="module">
+import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
+if (!guardAdmin()) throw new Error('not auth');
+document.getElementById('sidebar').innerHTML = sidebarHTML('articles');
+
+async function load() {
+  const data = await adminApi.getArticles();
+  const articles = data?.articles || [];
+  const featured = articles.filter(a => a.is_featured).length;
+  document.getElementById('articles-count').textContent =
+    `Всего: ${articles.length} (⭐ Featured: ${featured}, 📄 Standard: ${articles.length - featured})`;
+
+  const tbody = document.getElementById('articles-tbody');
+  if (!articles.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#A89080;padding:32px;">Статей пока нет</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = articles.map(a => `
+    <tr>
+      <td>${a.id}</td>
+      <td style="max-width:260px;">
+        ${a.image_url ? `<img src="${a.image_url}" style="width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px;">` : ''}
+        <b>${a.title}</b>
+      </td>
+      <td><span class="badge badge-standard">${a.tag || '—'}</span></td>
+      <td>${a.partner_name || '<span style="opacity:.4">—</span>'}</td>
+      <td>
+        <span class="badge ${a.is_featured ? 'badge-featured' : 'badge-standard'}">
+          ${a.is_featured ? '⭐ Featured' : '📄 Standard'}
+        </span>
+      </td>
+      <td>${new Date(a.published_at || a.created_at).toLocaleDateString('ru')}</td>
+      <td style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(a)})'>Ред.</button>
+        <button class="btn-delete" onclick="deleteArticle(${a.id})">Удалить</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function clearForm() {
+  ['a-title','a-subtitle','a-partner','a-logo','a-image','a-excerpt','a-content'].forEach(
+    id => document.getElementById(id).value = ''
+  );
+  document.getElementById('a-tag').value = 'Планирование';
+  document.getElementById('a-featured').value = 'false';
+  document.getElementById('a-id').value = '';
+}
+
+window.openAddModal = () => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Добавить статью';
+  document.getElementById('modal-error').textContent = '';
+  document.getElementById('article-modal').classList.add('active');
+};
+
+window.openEditModal = (a) => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Редактировать статью';
+  document.getElementById('modal-error').textContent = '';
+  document.getElementById('a-id').value = a.id;
+  document.getElementById('a-title').value = a.title || '';
+  document.getElementById('a-subtitle').value = a.subtitle || '';
+  document.getElementById('a-tag').value = a.tag || 'Планирование';
+  document.getElementById('a-featured').value = a.is_featured ? 'true' : 'false';
+  document.getElementById('a-partner').value = a.partner_name || '';
+  document.getElementById('a-logo').value = a.partner_logo_url || '';
+  document.getElementById('a-image').value = a.image_url || '';
+  document.getElementById('a-excerpt').value = a.excerpt || '';
+  document.getElementById('a-content').value = a.content || '';
+  document.getElementById('article-modal').classList.add('active');
+};
+
+window.closeModal = () => {
+  document.getElementById('article-modal').classList.remove('active');
+};
+
+window.saveArticle = async () => {
+  const title = document.getElementById('a-title').value.trim();
+  if (!title) {
+    document.getElementById('modal-error').textContent = 'Заголовок обязателен';
+    return;
+  }
+  const data = {
+    title,
+    subtitle:         document.getElementById('a-subtitle').value.trim() || null,
+    tag:              document.getElementById('a-tag').value,
+    is_featured:      document.getElementById('a-featured').value === 'true',
+    partner_name:     document.getElementById('a-partner').value.trim() || null,
+    partner_logo_url: document.getElementById('a-logo').value.trim() || null,
+    image_url:        document.getElementById('a-image').value.trim() || null,
+    excerpt:          document.getElementById('a-excerpt').value.trim() || null,
+    content:          document.getElementById('a-content').value.trim() || null,
+  };
+  const editId = document.getElementById('a-id').value;
+  const res = editId
+    ? await adminApi.updateArticle(editId, data)
+    : await adminApi.createArticle(data);
+
+  if (res?.article) { closeModal(); load(); }
+  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка';
+};
+
+window.deleteArticle = async (id) => {
+  if (!confirm('Скрыть статью?')) return;
+  await adminApi.deleteArticle(id);
+  load();
+};
+
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,90 @@
+// ============================================
+// MIXINS
+// ============================================
+
+// Медиа
+@mixin md { @media (min-width: #{$bp-md}) { @content; } }
+@mixin lg { @media (min-width: #{$bp-lg}) { @content; } }
+
+// Скрыть скроллбар
+@mixin no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+// Горизонтальный слайдер — используется много раз
+@mixin slider {
+  margin-top: $sp-36;
+  margin-bottom: $sp-28;
+  display: flex;
+  gap: $sp-12;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding-left: $px-mobile;
+  padding-bottom: $sp-8;
+  @include no-scrollbar;
+  & > :first-child {
+    margin-left: $px-mobile;
+  }
+}
+
+// Стеклянная карточка
+@mixin glass($opacity: 0.85, $radius: $r-xl) {
+  background: rgba(255, 255, 255, $opacity);
+  border-radius: $radius;
+  backdrop-filter: blur(8px);
+  box-shadow: $shadow-sm;
+}
+
+// Горизонтальный padding с адаптивом
+@mixin px {
+  padding-left: $px-mobile;
+  padding-right: $px-mobile;
+  @include md { padding-left: $px-tablet;  padding-right: $px-tablet; }
+  @include lg { padding-left: $px-desktop; padding-right: $px-desktop; }
+}
+
+// Flex по центру
+@mixin flex-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+// Flex space-between
+@mixin flex-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+// Круглый аватар
+@mixin avatar($size) {
+  width: $size;
+  height: $size;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+// Обрезка текста
+@mixin clamp($n) {
+  display: -webkit-box;
+  -webkit-line-clamp: $n;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+// Тег (маленький бейдж)
+@mixin tag {
+  display: inline-block;
+  font-size: $fs-10;
+  font-weight: $fw-semibold;
+  color: $c-primary;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: rgba(139, 111, 94, 0.1);
+  padding: 3px $sp-10;
+  border-radius: $r-full;
+}

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Специалист — ROMANSTORE ГИД</title>
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+
+<div class="page-wrapper">
+  <div class="page-content">
+
+    <header class="header">
+      <a href="javascript:history.back()" class="header__logo">Назад</a>
+      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
+    </header>
+
+    <!-- Doctor Hero — фото + инфо в одной карточке -->
+    <div class="doctor-hero">
+      <div class="doctor-hero__card">
+        <img class="doctor-hero__photo" id="doctor-photo" src="" alt="Фото специалиста" />
+        <div class="doctor-hero__info">
+          <h1 class="doctor-hero__name" id="doctor-name">Загрузка...</h1>
+          <div class="doctor-hero__spec" id="doctor-spec"></div>
+          <div class="doctor-hero__desc" id="doctor-exp"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Book button -->
+    <div class="doctor-book-btn">
+      <button class="btn btn--primary btn--full" id="btn-book-top">Записаться на приём</button>
+    </div>
+
+    <!-- Helps with -->
+    <div class="doctor-helps fade-in">
+      <div class="doctor-helps__title">С чем поможет?</div>
+      <ul class="doctor-helps__list" id="doctor-helps-list"></ul>
+    </div>
+
+    <!-- About -->
+    <div class="doctor-about fade-in">
+      <div class="doctor-about__title">О специалисте</div>
+      <p class="doctor-about__text" id="doctor-about-text"></p>
+
+      <div class="accordion" id="doctor-accordion">
+        <div class="accordion-item">
+          <button class="accordion-toggle">
+            Диагностика и лечение
+            <span class="accordion-icon">∨</span>
+          </button>
+          <div class="accordion-content">
+            <div class="accordion-content__inner" id="accordion-diagnostics"></div>
+          </div>
+        </div>
+        <div class="accordion-item">
+          <button class="accordion-toggle">
+            Опыт работы
+            <span class="accordion-icon">∨</span>
+          </button>
+          <div class="accordion-content">
+            <div class="accordion-content__inner" id="accordion-experience"></div>
+          </div>
+        </div>
+        <div class="accordion-item">
+          <button class="accordion-toggle">
+            Образование
+            <span class="accordion-icon">∨</span>
+          </button>
+          <div class="accordion-content">
+            <div class="accordion-content__inner" id="accordion-education"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Reviews -->
+    <div class="doctor-reviews fade-in">
+      <h2 class="doctor-reviews__title">Отзывы о специалисте</h2>
+      <div class="doctor-reviews__slider" id="doctor-reviews-slider"></div>
+    </div>
+
+    <!-- Price -->
+    <div class="doctor-price fade-in">
+      <div class="doctor-price__title">Стоимость</div>
+      <div class="doctor-price__row">
+        <span>Консультация</span>
+        <span class="doctor-price__value" id="doctor-price">—</span>
+      </div>
+    </div>
+
+    <!-- Question hint -->
+    <div class="doctor-question-hint fade-in">
+      <p class="doctor-question-hint__text">
+        Если вы не уверены, подходит ли вам специалист — вы можете сначала
+        <strong>задать вопрос</strong>
+      </p>
+    </div>
+
+    <!-- Actions -->
+    <div class="doctor-actions fade-in">
+      <button class="btn btn--primary btn--full" id="btn-book-bottom">Записаться на приём</button>
+      <button class="btn btn--secondary btn--full" id="btn-question">Задать вопрос</button>
+      <p class="doctor-actions__hint">Свяжемся с вами в течение 48 часов</p>
+    </div>
+
+    <div style="height:32px;"></div>
+
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="footer__logo">ROMANSTORE — ГИД</div>
+  <div class="footer__links">
+    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
+    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
+    <a href="consent.html" class="footer__link">Согласие на обработку данных</a>
+  </div>
+  <a href="feedback.html" class="footer__link">Обратная связь</a>
+  <div class="footer__disclaimer">
+    ROMANSTORE — ГИД является информационной платформой и не оказывает медицинские услуги.
+    Все материалы носят ознакомительный характер.
+  </div>
+  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
+</footer>
+
+<script type="module" src="js/pages/DoctorPage.js"></script>
+</body>
+</html>

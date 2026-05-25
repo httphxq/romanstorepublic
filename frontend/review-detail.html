@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Отзыв — ROMANSTORE ГИД</title>
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+<div class="page-wrapper">
+  <div class="page-content">
+
+    <header class="header header--light">
+      <a href="javascript:history.back()" class="header__back">Назад</a>
+      <a href="index.html" class="header__logo-link">ROMANSTORE — ГИД</a>
+    </header>
+
+    <div id="review-detail" style="min-height:60vh;"></div>
+
+    <div style="padding:0 25px 48px;text-align:center;max-width:680px;margin:0 auto;">
+      <a href="specialists.html" class="btn btn--primary btn--full">Найти специалиста</a>
+    </div>
+
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="footer__logo">ROMANSTORE — ГИД</div>
+  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
+</footer>
+
+<script type="module">
+const MOCK_REVIEWS = [
+  {
+    id: 1,
+    authorName: 'Алина Г.',
+    rating: 5,
+    title: 'Сопровождение нутрициолога во время беременности',
+    text: [
+      'Очень благодарна специалисту! Помогла разобраться с питанием, всё объяснила понятно и без лишнего стресса.',
+      'Когда я впервые обратилась к Анне Петровне, я была на 10 неделе беременности и совершенно не понимала, как питаться правильно. Меня мучил токсикоз, я почти ничего не ела и очень переживала о том, хватает ли малышу питательных веществ.',
+      'Анна Петровна составила индивидуальный план питания с учётом всех моих непереносимостей и симптомов. Объяснила, какие витамины действительно нужны, а какие — лишние траты. Рассказала, как справляться с тошнотой через правильный режим питания.',
+      'Уже через две недели я почувствовала себя значительно лучше. К третьему триместру у меня были отличные показатели гемоглобина и всех витаминов. Я набрала ровно столько, сколько нужно.',
+      'Очень рекомендую всем будущим мамам! Это одно из лучших вложений в своё здоровье и здоровье малыша.'
+    ],
+    doctorName: 'Иванова Анна Петровна',
+    doctorSpec: 'Нутрициолог',
+    doctorId: 2,
+    date: '15 марта 2026',
+  },
+  {
+    id: 2,
+    authorName: 'Светлана М.',
+    rating: 5,
+    title: 'Наблюдение у гинеколога',
+    text: [
+      'Отличный специалист, очень внимательная и профессиональная. Чувствовала себя в надёжных руках на протяжении всей беременности.',
+      'Я искала гинеколога, который будет вести беременность внимательно и без лишних назначений. Елена Сергеевна полностью оправдала ожидания.',
+      'С первых недель она объясняла каждый анализ и каждое назначение. Никогда не торопилась, всегда отвечала на вопросы — даже на самые "глупые". После каждого приёма я уходила спокойной.',
+      'Особенно ценю её подход к родам — она лично присутствовала и поддерживала меня. Роды прошли гладко, без осложнений.',
+      'Буду наблюдаться только у неё при следующей беременности!'
+    ],
+    doctorName: 'Петрова Елена Сергеевна',
+    doctorSpec: 'Гинеколог',
+    doctorId: 1,
+    date: '2 апреля 2026',
+  },
+  {
+    id: 3,
+    authorName: 'Мария Т.',
+    rating: 5,
+    title: 'Психологическая поддержка перед родами',
+    text: [
+      'Работа с психологом через платформу — это было лучшее решение. Справилась с тревогой перед родами. Спасибо!',
+      'Я очень боялась родов. Страх нарастал с каждой неделей, я не могла нормально спать, постоянно читала страшные истории в интернете.',
+      'Подруга посоветовала обратиться к психологу через ROMANSTORE ГИД. Честно говоря, я скептически отнеслась — казалось, что психолог не поможет с таким конкретным страхом.',
+      'Но Юлия оказалась невероятным специалистом. Она дала конкретные техники работы с тревогой, помогла переосмыслить страх, научила дышать и расслабляться. Мы проработали мои установки о родах.',
+      'К 38-й неделе я была спокойна и с нетерпением ждала встречи с малышом. Роды прошли хорошо — во многом благодаря нашей работе.'
+    ],
+    doctorName: 'Орлова Юлия',
+    doctorSpec: 'Психолог',
+    doctorId: 3,
+    date: '10 апреля 2026',
+  },
+];
+
+const params = new URLSearchParams(window.location.search);
+const id = parseInt(params.get('id')) || 1;
+const review = MOCK_REVIEWS.find(r => r.id === id) || MOCK_REVIEWS[0];
+
+if (review) {
+  document.title = review.title + ' — ROMANSTORE ГИД';
+  const stars = '★'.repeat(review.rating) + '☆'.repeat(5 - review.rating);
+  const initials = review.authorName.charAt(0).toUpperCase();
+  const textParagraphs = Array.isArray(review.text)
+    ? review.text.map(p => `<p>${p}</p>`).join('')
+    : review.text.split('\n\n').map(p => `<p>${p}</p>`).join('');
+
+  document.getElementById('review-detail').innerHTML = `
+    <div class="review-detail__card">
+      <div class="review-detail__top">
+        <div class="review-card__avatar review-card__avatar--lg">${initials}</div>
+        <div>
+          <div class="review-detail__author">${review.authorName}</div>
+          <div class="review-detail__date">${review.date || ''}</div>
+          <div class="review-detail__stars">${stars}</div>
+        </div>
+      </div>
+      <h1 class="review-detail__title">${review.title}</h1>
+      <div class="review-detail__text">${textParagraphs}</div>
+      ${review.doctorName ? `
+        <div class="review-detail__doctor">
+          <div class="review-detail__doctor-label">Специалист</div>
+          <a href="${review.doctorId ? `doctor.html?id=${review.doctorId}` : 'specialists.html'}"
+             class="review-detail__doctor-card">
+            <div class="review-card__doctor-avatar"></div>
+            <div>
+              <div class="review-card__doctor-name">${review.doctorName}</div>
+              <div class="review-card__doctor-spec">${review.doctorSpec}</div>
+            </div>
+            <span class="review-detail__doctor-btn">Подробнее</span>
+          </a>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+</script>
+</body>
+</html>
