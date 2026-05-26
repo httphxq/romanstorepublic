@@ -880,9 +880,9 @@
   }
 
   // Типографика через миксины — не дублируется
-  &__name { @include t-h2; color: $c-text; margin-bottom: $sp-4; margin-top: $sp-24}
-  &__spec { @include t-subtitle; margin-bottom: $sp-12; }
-  &__desc { @include t-lead; }
+  &__name { @include t-h2; color: $c-text; margin-bottom: $sp-10; margin-top: $sp-24}
+  &__spec { @include t-subtitle; margin-bottom: $sp-12; text-align: center}
+  &__desc { @include t-lead; text-align: center}
 }
 
 .doctor-helps {
