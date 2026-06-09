@@ -136,10 +136,15 @@ export class Modal extends Component {
     const formData = new FormData(this._form);
     const data = Object.fromEntries(formData);
 
-    if (!data.firstName || !data.contactMethod || !data.contact || !data.consent) {
-      alert('Пожалуйста, заполните обязательные поля');
-      return;
-    }
+    // if (!data.firstName || !data.contactMethod || !data.contact || !data.consent) {
+    //   alert('Пожалуйста, заполните обязательные поля');
+    //   return;
+    // }
+    if (!data.firstName) { alert('Укажите ваше имя'); return; }
+    if (!data.contactMethod) { alert('Выберите способ связи'); return; }
+    if (!data.contact) { alert('Укажите контакт'); return; }
+    if (!data.consent) { alert('Необходимо согласие с политикой конфиденциальности'); return; }
+
 
     const submitBtn = this._form.querySelector('[type=submit]');
     submitBtn.textContent = 'Отправляем...';

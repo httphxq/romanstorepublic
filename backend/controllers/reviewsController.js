@@ -75,4 +75,22 @@ export const reviewsController = {
       res.status(500).json({ error: 'Ошибка удаления' });
     }
   },
+
+  async update(req, res) {
+    try {
+      const { author_name, rating, title, text, is_visible, doctor_id } = req.body;
+      const { rows } = await query(
+        `UPDATE reviews
+        SET author_name=$2, rating=$3, title=$4, text=$5, is_visible=$6, doctor_id=$7
+        WHERE id=$1 RETURNING *`,
+        [req.params.id, author_name, rating || 5.0, title || null, text, is_visible !== false, doctor_id || null]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Отзыв не найден' });
+      res.json({ review: rows[0] });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка обновления отзыва' });
+    }
+  },
+
 };

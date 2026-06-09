@@ -12,6 +12,7 @@ async function init() {
         ? articles.map(a => `
             <div class="article-card-small" onclick="location.href='article-detail.html?id=${a.id}'">
               <div class="article-card-small__img" style="background:linear-gradient(135deg,#C4A882,#8B6F5E);height:130px;"></div>
+
               <div class="article-card-small__body">
                 <div class="article-card-small__tag">${a.tag || 'Статья'}</div>
                 <div class="article-card-small__title">${a.title}</div>

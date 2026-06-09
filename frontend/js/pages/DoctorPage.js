@@ -62,7 +62,7 @@ async function init() {
   const diagEl = document.getElementById('accordion-diagnostics');
   if (diagEl) diagEl.textContent = doctor.diagnostics || 'Информация уточняется';
   const expEl = document.getElementById('accordion-experience');
-  if (expEl) expEl.textContent = doctor.experience_detail || 'Информация уточняется';
+  if (expEl) expEl.textContent = doctor.experience || 'Информация уточняется';
   const eduEl = document.getElementById('accordion-education');
   if (eduEl) eduEl.textContent = doctor.education || 'Информация уточняется';
 
