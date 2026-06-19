@@ -5,23 +5,22 @@ export const articlesController = {
   async getAll(req, res) {
     try {
       const { limit = 50, tag, featured } = req.query;
-      let sql = `SELECT * FROM articles WHERE is_active = TRUE`;
+      let sql = `
+        SELECT a.*,
+               COUNT(ad.doctor_id) AS doctor_count
+        FROM articles a
+        LEFT JOIN article_doctors ad ON a.id = ad.article_id
+        WHERE a.is_active = TRUE
+      `;
       const params = [];
 
-      if (tag) {
-        params.push(tag);
-        sql += ` AND tag = $${params.length}`;
-      }
-      if (featured === 'true') {
-        sql += ` AND is_featured = TRUE`;
-      }
+      if (tag)              { params.push(tag);   sql += ` AND a.tag = $${params.length}`; }
+      if (featured === 'true') { sql += ` AND a.is_featured = TRUE`; }
 
-      sql += ` ORDER BY is_featured DESC, published_at DESC LIMIT $${params.length + 1}`;
+      sql += ` GROUP BY a.id ORDER BY a.is_featured DESC, a.published_at DESC LIMIT $${params.length + 1}`;
       params.push(limit);
 
       const { rows } = await query(sql, params);
-
-      // Разделяем: рекомендованные (is_featured=true) и обычные
       const featuredArticles = rows.filter(a => a.is_featured);
       const standardArticles = rows.filter(a => !a.is_featured);
 
@@ -44,7 +43,8 @@ export const articlesController = {
       const { rows: doctors } = await query(
         `SELECT d.* FROM doctors d
          JOIN article_doctors ad ON d.id = ad.doctor_id
-         WHERE ad.article_id = $1 AND d.is_active = TRUE`,
+         WHERE ad.article_id = $1 AND d.is_active = TRUE
+         ORDER BY ad.sort_order ASC`,
         [article.id]
       );
       res.json({ article: { ...article, doctors } });
@@ -54,12 +54,28 @@ export const articlesController = {
     }
   },
 
-  // ADMIN: создать
+  // Получить врачей статьи (для формы редактирования)
+  async getDoctors(req, res) {
+    try {
+      const { rows } = await query(
+        `SELECT d.* FROM doctors d
+         JOIN article_doctors ad ON d.id = ad.doctor_id
+         WHERE ad.article_id = $1
+         ORDER BY ad.sort_order ASC`,
+        [req.params.id]
+      );
+      res.json({ doctors: rows });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+
   async create(req, res) {
     try {
       const {
         title, subtitle, tag, excerpt, content, image_url,
-        partner_name, partner_logo_url, is_featured
+        partner_name, partner_logo_url, is_featured, doctor_ids,
       } = req.body;
       if (!title) return res.status(400).json({ error: 'Заголовок обязателен' });
 
@@ -68,30 +84,46 @@ export const articlesController = {
            (title, subtitle, tag, excerpt, content, image_url, partner_name, partner_logo_url, is_featured)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
         [title, subtitle || null, tag || null, excerpt || null, content || null,
-         image_url || null, partner_name || null, partner_logo_url || null, is_featured === true || is_featured === 'true']
+         image_url || null, partner_name || null, partner_logo_url || null,
+         is_featured === true || is_featured === 'true']
       );
-      res.json({ article: rows[0] });
+      const article = rows[0];
+
+      // Привязываем врачей
+      if (Array.isArray(doctor_ids) && doctor_ids.length) {
+        await _setArticleDoctors(article.id, doctor_ids);
+      }
+
+      res.json({ article });
     } catch (err) {
       console.error(err);
       res.status(500).json({ error: 'Ошибка создания статьи' });
     }
   },
 
-  // ADMIN: обновить
   async update(req, res) {
     try {
       const {
         title, subtitle, tag, excerpt, content, image_url,
-        partner_name, partner_logo_url, is_featured
+        partner_name, partner_logo_url, is_featured, doctor_ids,
       } = req.body;
+
       const { rows } = await query(
         `UPDATE articles
          SET title=$2, subtitle=$3, tag=$4, excerpt=$5, content=$6,
              image_url=$7, partner_name=$8, partner_logo_url=$9, is_featured=$10
          WHERE id=$1 RETURNING *`,
         [req.params.id, title, subtitle, tag, excerpt, content,
-         image_url, partner_name, partner_logo_url, is_featured === true || is_featured === 'true']
+         image_url, partner_name, partner_logo_url,
+         is_featured === true || is_featured === 'true']
       );
+      if (!rows.length) return res.status(404).json({ error: 'Статья не найдена' });
+
+      // Обновляем врачей (удаляем старые, ставим новые)
+      if (Array.isArray(doctor_ids)) {
+        await _setArticleDoctors(req.params.id, doctor_ids);
+      }
+
       res.json({ article: rows[0] });
     } catch (err) {
       console.error(err);
@@ -99,7 +131,6 @@ export const articlesController = {
     }
   },
 
-  // ADMIN: удалить (мягкое)
   async remove(req, res) {
     try {
       await query('UPDATE articles SET is_active = FALSE WHERE id = $1', [req.params.id]);
@@ -109,3 +140,14 @@ export const articlesController = {
     }
   },
 };
+
+// Вспомогательная: заменить всех врачей у статьи
+async function _setArticleDoctors(articleId, doctorIds) {
+  await query('DELETE FROM article_doctors WHERE article_id = $1', [articleId]);
+  if (!doctorIds.length) return;
+  const values = doctorIds.map((id, i) => `($1, $${i + 2}, ${i})`).join(', ');
+  await query(
+    `INSERT INTO article_doctors (article_id, doctor_id, sort_order) VALUES ${values}`,
+    [articleId, ...doctorIds]
+  );
+}

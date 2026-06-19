@@ -10,23 +10,15 @@ import { adminAuth }          from '../middleware/adminAuth.js';
 
 const router = Router();
 
-router.get('/health', async (req, res) => {
-  try {
-    await query('SELECT 1');
-    res.json({ status: 'ok', db: 'connected' });
-  } catch {
-    res.status(500).json({ status: 'error', db: 'disconnected' });
-  }
-});
-
-// ── Public ───────────────────────────────────────────────────────
+// ── Public ────────────────────────────────────────────────────────
 router.get('/doctors',           doctorsController.getAll);
 router.get('/doctors/:id',       doctorsController.getById);
 
 router.get('/articles',          articlesController.getAll);
 router.get('/articles/:id',      articlesController.getById);
 
-router.get('/reviews',           reviewsController.getPublic);   // для главной страницы
+router.get('/reviews',           reviewsController.getPublic);
+router.get('/reviews/:id',       reviewsController.getById);
 
 router.get('/products',          productsController.getAll);
 
@@ -46,6 +38,7 @@ router.put('/admin/doctors/:id',              adminAuth, doctorsController.updat
 router.delete('/admin/doctors/:id',           adminAuth, doctorsController.remove);
 
 // ── Admin: Статьи ────────────────────────────────────────────────
+router.get('/admin/articles/:id/doctors',     adminAuth, articlesController.getDoctors);
 router.post('/admin/articles',                adminAuth, articlesController.create);
 router.put('/admin/articles/:id',             adminAuth, articlesController.update);
 router.delete('/admin/articles/:id',          adminAuth, articlesController.remove);
@@ -53,10 +46,11 @@ router.delete('/admin/articles/:id',          adminAuth, articlesController.remo
 // ── Admin: Отзывы ────────────────────────────────────────────────
 router.get('/admin/reviews',                  adminAuth, reviewsController.getAll);
 router.post('/admin/reviews',                 adminAuth, reviewsController.create);
+router.put('/admin/reviews/:id',              adminAuth, reviewsController.update);
 router.patch('/admin/reviews/:id/visibility', adminAuth, reviewsController.toggleVisibility);
 router.delete('/admin/reviews/:id',           adminAuth, reviewsController.remove);
 
-// ── Admin: Товары магазина ───────────────────────────────────────
+// ── Admin: Товары ────────────────────────────────────────────────
 router.get('/admin/products',                 adminAuth, productsController.getAll);
 router.post('/admin/products',                adminAuth, productsController.create);
 router.put('/admin/products/:id',             adminAuth, productsController.update);

@@ -35,14 +35,16 @@ export class AdminApi {
   deleteDoctor(id)        { return this.req('DELETE', `/admin/doctors/${id}`); }
 
   // Статьи
-  getArticles()           { return this.req('GET', '/articles?limit=200'); }
-  createArticle(data)     { return this.req('POST', '/admin/articles', data); }
-  updateArticle(id, data) { return this.req('PUT', `/admin/articles/${id}`, data); }
-  deleteArticle(id)       { return this.req('DELETE', `/admin/articles/${id}`); }
+  getArticles()                { return this.req('GET', '/articles?limit=200'); }
+  getArticleDoctors(articleId) { return this.req('GET', `/admin/articles/${articleId}/doctors`); }
+  createArticle(data)          { return this.req('POST', '/admin/articles', data); }
+  updateArticle(id, data)      { return this.req('PUT', `/admin/articles/${id}`, data); }
+  deleteArticle(id)            { return this.req('DELETE', `/admin/articles/${id}`); }
 
   // Отзывы
   getReviews()                  { return this.req('GET', '/admin/reviews'); }
   createReview(data)            { return this.req('POST', '/admin/reviews', data); }
+  updateReview(id, data)        { return this.req('PUT', `/admin/reviews/${id}`, data); }
   toggleReviewVisibility(id)    { return this.req('PATCH', `/admin/reviews/${id}/visibility`, {}); }
   deleteReview(id)              { return this.req('DELETE', `/admin/reviews/${id}`); }
 

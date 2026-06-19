@@ -19,11 +19,10 @@
       <button class="btn-primary" style="width:auto;" onclick="openAddModal()">+ Добавить статью</button>
     </div>
 
-    <!-- Пояснение про featured -->
     <div style="background:#FDF8F3;border:1px solid #E8D5C0;border-radius:12px;padding:14px 18px;margin-bottom:20px;font-size:13px;color:#7A6050;line-height:1.6;">
       <b>Логика приоритетности статей:</b><br>
-      ⭐ <b>Рекомендованная (Featured)</b> — появляется в лентах «Рекомендуем» и «Специально для вас» на главной и на странице специалистов.<br>
-      📄 <b>Обычная (Standard)</b> — видна только на странице «Все статьи», в ленту рекомендаций не попадает.
+      ⭐ <b>Рекомендованная (Featured)</b> — появляется в лентах «Рекомендуем» и «Специально для вас».<br>
+      📄 <b>Обычная (Standard)</b> — видна только на странице «Все статьи».
     </div>
 
     <div class="table-card">
@@ -33,7 +32,7 @@
           <thead>
             <tr>
               <th>#</th><th>Заголовок</th><th>Тег</th>
-              <th>Партнёр</th><th>Приоритет</th><th>Дата</th><th>Действия</th>
+              <th>Партнёр</th><th>Врачи</th><th>Приоритет</th><th>Дата</th><th>Действия</th>
             </tr>
           </thead>
           <tbody id="articles-tbody"></tbody>
@@ -43,9 +42,9 @@
   </div>
 </div>
 
-<!-- Add/Edit Modal -->
+<!-- Модалка -->
 <div class="modal-overlay" id="article-modal">
-  <div class="modal" style="max-height:90vh;overflow-y:auto;">
+  <div class="modal" style="max-height:90vh;overflow-y:auto;max-width:640px;">
     <button class="modal-close" onclick="closeModal()">✕</button>
     <div class="modal-title" id="modal-title">Добавить статью</div>
     <div id="modal-error" class="error-msg"></div>
@@ -74,12 +73,7 @@
         </select>
       </div>
       <div class="form-group">
-        <label class="form-label">
-          Приоритет
-          <span style="font-size:11px;color:#A89080;display:block;font-weight:400;">
-            Featured = попадает в ленту рекомендаций
-          </span>
-        </label>
+        <label class="form-label">Приоритет</label>
         <select class="form-input" id="a-featured">
           <option value="true">⭐ Рекомендованная (Featured)</option>
           <option value="false" selected>📄 Обычная (Standard)</option>
@@ -107,6 +101,23 @@
       <textarea class="form-input" id="a-content" rows="8" placeholder="<p>Текст статьи...</p>"></textarea>
     </div>
 
+    <!-- Привязка врачей -->
+    <div class="form-group">
+      <label class="form-label">
+        Рекомендованные врачи
+        <span style="font-size:11px;color:#A89080;display:block;font-weight:400;">
+          Выберите врачей которые появятся внизу статьи. Зажми Ctrl (или Cmd) чтобы выбрать нескольких.
+        </span>
+      </label>
+      <select class="form-input" id="a-doctors" multiple
+              style="height:140px;padding:8px;">
+        <!-- заполняется JS -->
+      </select>
+      <div style="font-size:11px;color:#A89080;margin-top:4px;">
+        Чтобы снять выбор — кликни ещё раз с зажатым Ctrl/Cmd
+      </div>
+    </div>
+
     <button class="btn-primary" style="margin-top:16px;" onclick="saveArticle()">Сохранить</button>
   </div>
 </div>
@@ -116,28 +127,40 @@ import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
 if (!guardAdmin()) throw new Error('not auth');
 document.getElementById('sidebar').innerHTML = sidebarHTML('articles');
 
+let allDoctors = [];
+
 async function load() {
-  const data = await adminApi.getArticles();
-  const articles = data?.articles || [];
+  const [aData, dData] = await Promise.all([adminApi.getArticles(), adminApi.getDoctors()]);
+
+  allDoctors = dData?.doctors || [];
+
+  // Заполняем список врачей в select
+  const sel = document.getElementById('a-doctors');
+  sel.innerHTML = allDoctors.map(d =>
+    `<option value="${d.id}">${d.name} — ${d.specialization}</option>`
+  ).join('');
+
+  const articles = aData?.articles || [];
   const featured = articles.filter(a => a.is_featured).length;
   document.getElementById('articles-count').textContent =
     `Всего: ${articles.length} (⭐ Featured: ${featured}, 📄 Standard: ${articles.length - featured})`;
 
   const tbody = document.getElementById('articles-tbody');
   if (!articles.length) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#A89080;padding:32px;">Статей пока нет</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#A89080;padding:32px;">Статей пока нет</td></tr>';
     return;
   }
 
   tbody.innerHTML = articles.map(a => `
     <tr>
       <td>${a.id}</td>
-      <td style="max-width:260px;">
-        ${a.image_url ? `<img src="${a.image_url}" style="width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px;">` : ''}
+      <td style="max-width:220px;">
+        ${a.image_url ? `<img src="${a.image_url}" style="width:32px;height:32px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px;">` : ''}
         <b>${a.title}</b>
       </td>
       <td><span class="badge badge-standard">${a.tag || '—'}</span></td>
       <td>${a.partner_name || '<span style="opacity:.4">—</span>'}</td>
+      <td style="font-size:12px;color:#A89080;">${a.doctor_count > 0 ? `👩‍⚕️ ${a.doctor_count}` : '—'}</td>
       <td>
         <span class="badge ${a.is_featured ? 'badge-featured' : 'badge-standard'}">
           ${a.is_featured ? '⭐ Featured' : '📄 Standard'}
@@ -145,7 +168,7 @@ async function load() {
       </td>
       <td>${new Date(a.published_at || a.created_at).toLocaleDateString('ru')}</td>
       <td style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(a)})'>Ред.</button>
+        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(a).replace(/'/g,"&#39;")})'>Ред.</button>
         <button class="btn-delete" onclick="deleteArticle(${a.id})">Удалить</button>
       </td>
     </tr>
@@ -156,32 +179,43 @@ function clearForm() {
   ['a-title','a-subtitle','a-partner','a-logo','a-image','a-excerpt','a-content'].forEach(
     id => document.getElementById(id).value = ''
   );
-  document.getElementById('a-tag').value = 'Планирование';
+  document.getElementById('a-tag').value      = 'Планирование';
   document.getElementById('a-featured').value = 'false';
-  document.getElementById('a-id').value = '';
+  document.getElementById('a-id').value       = '';
+  // Снимаем все выборы в multiple select
+  Array.from(document.getElementById('a-doctors').options).forEach(o => o.selected = false);
+  document.getElementById('modal-error').textContent = '';
 }
 
 window.openAddModal = () => {
   clearForm();
   document.getElementById('modal-title').textContent = 'Добавить статью';
-  document.getElementById('modal-error').textContent = '';
   document.getElementById('article-modal').classList.add('active');
 };
 
-window.openEditModal = (a) => {
+window.openEditModal = async (a) => {
   clearForm();
   document.getElementById('modal-title').textContent = 'Редактировать статью';
-  document.getElementById('modal-error').textContent = '';
-  document.getElementById('a-id').value = a.id;
-  document.getElementById('a-title').value = a.title || '';
+  document.getElementById('a-id').value      = a.id;
+  document.getElementById('a-title').value   = a.title || '';
   document.getElementById('a-subtitle').value = a.subtitle || '';
-  document.getElementById('a-tag').value = a.tag || 'Планирование';
+  document.getElementById('a-tag').value     = a.tag || 'Планирование';
   document.getElementById('a-featured').value = a.is_featured ? 'true' : 'false';
   document.getElementById('a-partner').value = a.partner_name || '';
-  document.getElementById('a-logo').value = a.partner_logo_url || '';
-  document.getElementById('a-image').value = a.image_url || '';
+  document.getElementById('a-logo').value    = a.partner_logo_url || '';
+  document.getElementById('a-image').value   = a.image_url || '';
   document.getElementById('a-excerpt').value = a.excerpt || '';
   document.getElementById('a-content').value = a.content || '';
+
+  // Загружаем текущих привязанных врачей
+  try {
+    const data = await adminApi.getArticleDoctors(a.id);
+    const linkedIds = new Set((data?.doctors || []).map(d => d.id));
+    Array.from(document.getElementById('a-doctors').options).forEach(o => {
+      o.selected = linkedIds.has(parseInt(o.value));
+    });
+  } catch (e) { /* не критично */ }
+
   document.getElementById('article-modal').classList.add('active');
 };
 
@@ -195,7 +229,11 @@ window.saveArticle = async () => {
     document.getElementById('modal-error').textContent = 'Заголовок обязателен';
     return;
   }
-  const data = {
+
+  const selectedDoctorIds = Array.from(document.getElementById('a-doctors').selectedOptions)
+    .map(o => parseInt(o.value));
+
+  const payload = {
     title,
     subtitle:         document.getElementById('a-subtitle').value.trim() || null,
     tag:              document.getElementById('a-tag').value,
@@ -205,11 +243,13 @@ window.saveArticle = async () => {
     image_url:        document.getElementById('a-image').value.trim() || null,
     excerpt:          document.getElementById('a-excerpt').value.trim() || null,
     content:          document.getElementById('a-content').value.trim() || null,
+    doctor_ids:       selectedDoctorIds,
   };
+
   const editId = document.getElementById('a-id').value;
   const res = editId
-    ? await adminApi.updateArticle(editId, data)
-    : await adminApi.createArticle(data);
+    ? await adminApi.updateArticle(editId, payload)
+    : await adminApi.createArticle(payload);
 
   if (res?.article) { closeModal(); load(); }
   else document.getElementById('modal-error').textContent = res?.error || 'Ошибка';

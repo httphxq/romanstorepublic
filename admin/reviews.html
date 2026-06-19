@@ -42,12 +42,13 @@
   </div>
 </div>
 
-<!-- Add Modal -->
+<!-- Модалка добавления/редактирования -->
 <div class="modal-overlay" id="review-modal">
-  <div class="modal">
+  <div class="modal" style="max-width:600px;">
     <button class="modal-close" onclick="closeModal()">✕</button>
-    <div class="modal-title">Добавить отзыв</div>
+    <div class="modal-title" id="modal-title">Добавить отзыв</div>
     <div id="modal-error" class="error-msg"></div>
+    <input type="hidden" id="r-id" />
 
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
       <div class="form-group">
@@ -64,11 +65,19 @@
       </div>
       <div class="form-group" style="grid-column:1/-1">
         <label class="form-label">Заголовок</label>
-        <input class="form-input" id="r-title" placeholder="Сопровождение нутрициолога" />
+        <input class="form-input" id="r-title" placeholder="Наблюдение у гинеколога" />
       </div>
       <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">Текст отзыва *</label>
-        <textarea class="form-input" id="r-text" rows="4" placeholder="Текст отзыва..."></textarea>
+        <label class="form-label">Краткий текст * <span style="font-weight:400;color:#A89080;">(показывается в карточке на главной)</span></label>
+        <textarea class="form-input" id="r-text" rows="3" placeholder="Короткий отзыв для карточки..."></textarea>
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Развёрнутый текст <span style="font-weight:400;color:#A89080;">(показывается на странице отзыва — можно писать абзацами через пустую строку)</span></label>
+        <textarea class="form-input" id="r-full-text" rows="10" placeholder="Первый абзац...
+
+Второй абзац...
+
+Третий абзац..."></textarea>
       </div>
       <div class="form-group" style="grid-column:1/-1">
         <label class="form-label">Прикрепить к врачу (необязательно)</label>
@@ -100,8 +109,9 @@ async function load() {
   const [rData, dData] = await Promise.all([adminApi.getReviews(), adminApi.getDoctors()]);
   allDoctors = dData?.doctors || dData?.featured?.concat(dData?.standard || []) || [];
 
-  // Populate doctor select
+  // Заполняем select врачей (очищаем сначала кроме первого пустого)
   const sel = document.getElementById('r-doctor');
+  while (sel.options.length > 1) sel.remove(1);
   allDoctors.forEach(d => {
     const o = document.createElement('option');
     o.value = d.id;
@@ -123,8 +133,10 @@ async function load() {
       <td>${r.id}</td>
       <td><b>${r.author_name}</b></td>
       <td>${'⭐'.repeat(Math.round(r.rating || 5))}</td>
-      <td style="max-width:200px;">${r.title || '<span style="opacity:.5">—</span>'}</td>
-      <td>${r.doctor_name || '<span style="opacity:.5">без врача</span>'}</td>
+      <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+        ${r.title || '<span style="opacity:.4">—</span>'}
+      </td>
+      <td>${r.doctor_name || '<span style="opacity:.4">без врача</span>'}</td>
       <td>
         <span class="badge ${r.is_visible ? 'badge-featured' : 'badge-standard'}"
               style="cursor:pointer;" onclick="toggleVisibility(${r.id}, this)">
@@ -132,20 +144,44 @@ async function load() {
         </span>
       </td>
       <td>${new Date(r.created_at).toLocaleDateString('ru')}</td>
-      <td>
+      <td style="display:flex;gap:6px;">
+        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(r).replace(/'/g, "&#39;")})'>Ред.</button>
         <button class="btn-delete" onclick="deleteReview(${r.id})">Удалить</button>
       </td>
     </tr>
   `).join('');
 }
 
-window.openAddModal = () => {
-  document.getElementById('review-modal').classList.add('active');
+function clearForm() {
+  document.getElementById('r-id').value        = '';
+  document.getElementById('r-author').value    = '';
+  document.getElementById('r-title').value     = '';
+  document.getElementById('r-text').value      = '';
+  document.getElementById('r-full-text').value = '';
+  document.getElementById('r-rating').value    = '5';
+  document.getElementById('r-visible').value   = 'true';
+  document.getElementById('r-doctor').value    = '';
   document.getElementById('modal-error').textContent = '';
-  ['r-author','r-title','r-text'].forEach(id => document.getElementById(id).value = '');
-  document.getElementById('r-rating').value = '5';
-  document.getElementById('r-visible').value = 'true';
-  document.getElementById('r-doctor').value = '';
+}
+
+window.openAddModal = () => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Добавить отзыв';
+  document.getElementById('review-modal').classList.add('active');
+};
+
+window.openEditModal = (r) => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Редактировать отзыв';
+  document.getElementById('r-id').value        = r.id;
+  document.getElementById('r-author').value    = r.author_name || '';
+  document.getElementById('r-title').value     = r.title || '';
+  document.getElementById('r-text').value      = r.text || '';
+  document.getElementById('r-full-text').value = r.full_text || '';
+  document.getElementById('r-rating').value    = String(Math.round(r.rating || 5));
+  document.getElementById('r-visible').value   = String(r.is_visible !== false);
+  document.getElementById('r-doctor').value    = r.doctor_id || '';
+  document.getElementById('review-modal').classList.add('active');
 };
 
 window.closeModal = () => {
@@ -154,30 +190,35 @@ window.closeModal = () => {
 
 window.saveReview = async () => {
   const author_name = document.getElementById('r-author').value.trim();
-  const text = document.getElementById('r-text').value.trim();
+  const text        = document.getElementById('r-text').value.trim();
   if (!author_name || !text) {
-    document.getElementById('modal-error').textContent = 'Имя и текст обязательны';
+    document.getElementById('modal-error').textContent = 'Имя и краткий текст обязательны';
     return;
   }
-  const data = {
+  const payload = {
     author_name,
-    rating: parseFloat(document.getElementById('r-rating').value),
-    title: document.getElementById('r-title').value.trim() || null,
+    rating:    parseFloat(document.getElementById('r-rating').value),
+    title:     document.getElementById('r-title').value.trim() || null,
     text,
+    full_text: document.getElementById('r-full-text').value.trim() || null,
     doctor_id: document.getElementById('r-doctor').value || null,
     is_visible: document.getElementById('r-visible').value === 'true',
   };
-  const res = await adminApi.createReview(data);
+
+  const editId = document.getElementById('r-id').value;
+  const res = editId
+    ? await adminApi.updateReview(editId, payload)
+    : await adminApi.createReview(payload);
+
   if (res?.review) { closeModal(); load(); }
-  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка';
+  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка сохранения';
 };
 
 window.toggleVisibility = async (id, el) => {
   const res = await adminApi.toggleReviewVisibility(id);
   if (res?.review) {
     el.textContent = res.review.is_visible ? 'Виден' : 'Скрыт';
-    el.className = `badge ${res.review.is_visible ? 'badge-featured' : 'badge-standard'}`;
-    el.style.cursor = 'pointer';
+    el.className   = `badge ${res.review.is_visible ? 'badge-featured' : 'badge-standard'}`;
   }
 };
 
