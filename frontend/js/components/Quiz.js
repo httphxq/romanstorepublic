@@ -1,19 +1,18 @@
 import { Component } from '../core/Component.js';
 import { api } from '../core/Api.js';
+import { toast } from './Toast.js';
 
 export class Quiz extends Component {
   constructor(selector) {
     super(selector);
     this.currentStep = 0;
     this.answers = { stage: null, categories: [] };
-    // НЕ инициализируем _slides и _progressDots здесь —
-    // они заполняются в init() который вызывается внутри super()
   }
 
   init() {
-    this._slides = Array.from(this.el.querySelectorAll('.quiz-slide'));
+    this._slides       = Array.from(this.el.querySelectorAll('.quiz-slide'));
     this._progressDots = Array.from(document.querySelectorAll('.quiz-progress__dot'));
-    this._thinking = document.getElementById('quiz-thinking');
+    this._thinking     = document.getElementById('quiz-thinking');
 
     this._bindEvents();
     this._showSlide(0);
@@ -39,12 +38,8 @@ export class Quiz extends Component {
   }
 
   _showSlide(index) {
-    this._slides.forEach((s, i) => {
-      s.classList.toggle('active', i === index);
-    });
-    this._progressDots.forEach((d, i) => {
-      d.classList.toggle('active', i <= index);
-    });
+    this._slides.forEach((s, i) => s.classList.toggle('active', i === index));
+    this._progressDots.forEach((d, i) => d.classList.toggle('active', i <= index));
     this.currentStep = index;
   }
 
@@ -63,10 +58,11 @@ export class Quiz extends Component {
     const selected = currentSlide.querySelectorAll('.quiz-option.selected');
 
     if (selected.length === 0) {
+      // Лёгкое встряхивание слайда
       currentSlide.style.animation = 'none';
       currentSlide.offsetHeight;
       currentSlide.style.animation = '';
-      alert('Пожалуйста, выберите хотя бы один вариант');
+      toast.warn('Пожалуйста, выберите хотя бы один вариант');
       return;
     }
 
@@ -82,21 +78,23 @@ export class Quiz extends Component {
       this._showSlide(nextStep);
     } else {
       this._slides.forEach(s => s.classList.remove('active'));
-      if (this._thinking) {
-        this._thinking.classList.add('active');
-      }
-      await this._submitAndRedirect();
-    }
-  }
+      if (this._thinking) this._thinking.classList.add('active');
 
-  async _submitAndRedirect() {
-    try {
-      sessionStorage.setItem('quizAnswers', JSON.stringify(this.answers));
-      await new Promise(r => setTimeout(r, 2200));
-      window.location.href = `results.html?stage=${this.answers.stage}&cats=${this.answers.categories.join(',')}`;
-    } catch (err) {
-      console.error(err);
-      window.location.href = 'results.html';
+      try {
+        await api.post('/quiz/match', {
+          stage:      this.answers.stage,
+          categories: this.answers.categories,
+        });
+
+        const params = new URLSearchParams({
+          stage: this.answers.stage,
+          cats:  this.answers.categories.join(','),
+        });
+        window.location.href = `results.html?${params}`;
+      } catch (e) {
+        if (this._thinking) this._thinking.classList.remove('active');
+        toast.error('Не удалось загрузить результаты. Попробуйте ещё раз.');
+      }
     }
   }
 }

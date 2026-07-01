@@ -7,6 +7,13 @@ import { adminController }    from '../controllers/adminController.js';
 import { reviewsController }  from '../controllers/reviewsController.js';
 import { productsController } from '../controllers/productsController.js';
 import { adminAuth }          from '../middleware/adminAuth.js';
+import {
+  validateLead,
+  validateLeadStatus,
+  validateDoctor,
+  validateArticle,
+  validateReview,
+} from '../middleware/validate.js';
 
 const router = Router();
 
@@ -22,7 +29,7 @@ router.get('/reviews/:id',       reviewsController.getById);
 
 router.get('/products',          productsController.getAll);
 
-router.post('/leads',            leadsController.create);
+router.post('/leads',            validateLead, leadsController.create);
 router.post('/quiz/match',       quizController.match);
 
 // ── Admin auth ────────────────────────────────────────────────────
@@ -30,23 +37,23 @@ router.post('/admin/login',      adminController.login);
 
 // ── Admin: Лиды ──────────────────────────────────────────────────
 router.get('/admin/leads',                    adminAuth, leadsController.getAll);
-router.patch('/admin/leads/:id/status',       adminAuth, leadsController.updateStatus);
+router.patch('/admin/leads/:id/status',       adminAuth, validateLeadStatus, leadsController.updateStatus);
 
 // ── Admin: Врачи ─────────────────────────────────────────────────
-router.post('/admin/doctors',                 adminAuth, doctorsController.create);
-router.put('/admin/doctors/:id',              adminAuth, doctorsController.update);
+router.post('/admin/doctors',                 adminAuth, validateDoctor, doctorsController.create);
+router.put('/admin/doctors/:id',              adminAuth, validateDoctor, doctorsController.update);
 router.delete('/admin/doctors/:id',           adminAuth, doctorsController.remove);
 
 // ── Admin: Статьи ────────────────────────────────────────────────
 router.get('/admin/articles/:id/doctors',     adminAuth, articlesController.getDoctors);
-router.post('/admin/articles',                adminAuth, articlesController.create);
-router.put('/admin/articles/:id',             adminAuth, articlesController.update);
+router.post('/admin/articles',                adminAuth, validateArticle, articlesController.create);
+router.put('/admin/articles/:id',             adminAuth, validateArticle, articlesController.update);
 router.delete('/admin/articles/:id',          adminAuth, articlesController.remove);
 
 // ── Admin: Отзывы ────────────────────────────────────────────────
 router.get('/admin/reviews',                  adminAuth, reviewsController.getAll);
-router.post('/admin/reviews',                 adminAuth, reviewsController.create);
-router.put('/admin/reviews/:id',              adminAuth, reviewsController.update);
+router.post('/admin/reviews',                 adminAuth, validateReview, reviewsController.create);
+router.put('/admin/reviews/:id',              adminAuth, validateReview, reviewsController.update);
 router.patch('/admin/reviews/:id/visibility', adminAuth, reviewsController.toggleVisibility);
 router.delete('/admin/reviews/:id',           adminAuth, reviewsController.remove);
 

@@ -3,58 +3,108 @@
 <head>
   <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Обратная связь — ROMANSTORE ГИД</title>
-  <link rel="stylesheet" href="css/reset.css" /><link rel="stylesheet" href="css/variables.css" /><link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
 </head>
 <body>
 <div class="page-wrapper"><div class="page-content">
-  <header class="header"><a href="index.html" class="header__logo">← На главную</a></header>
+  <header class="header">
+    <a href="javascript:history.back()" class="header__logo">Назад</a>
+    <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
+  </header>
   <div class="legal-page">
     <h1 class="legal-page__title">Обратная связь</h1>
     <p class="legal-page__date">Ответим в течение 48 часов</p>
-    <div style="margin-top:24px;">
+    <div id="fb-form" style="margin-top:24px;">
       <div class="form-group">
         <label class="form-label">Ваше имя</label>
-        <input class="form-input" id="fb-name" type="text" placeholder="Имя" />
+        <input class="form-input" id="fb-name" type="text" placeholder="Имя" autocomplete="given-name" />
       </div>
       <div class="form-group">
         <label class="form-label">Контакт для ответа</label>
-        <input class="form-input" id="fb-contact" type="text" placeholder="Email, Telegram или телефон" />
+        <input class="form-input" id="fb-contact" type="text"
+               placeholder="Email, Telegram или телефон" />
       </div>
       <div class="form-group">
-        <label class="form-label">Сообщение</label>
-        <textarea class="form-input" id="fb-message" rows="5" placeholder="Напишите ваш вопрос или пожелание..."></textarea>
+        <label class="form-label">Сообщение *</label>
+        <textarea class="form-input" id="fb-message" rows="5"
+                  placeholder="Напишите ваш вопрос или пожелание..."
+                  maxlength="1000"></textarea>
       </div>
       <div class="form-checkbox">
         <input type="checkbox" id="fb-consent" />
-        <label for="fb-consent">Согласен(а) на обработку персональных данных в соответствии с <a href="privacy.html">Политикой конфиденциальности</a></label>
+        <label for="fb-consent">
+          Я согласен(на) на обработку персональных данных в соответствии с
+          <a href="privacy.html">Политикой конфиденциальности</a>
+        </label>
       </div>
-      <button class="btn btn--primary btn--full" id="fb-submit">Отправить</button>
-      <div id="fb-success" style="display:none;text-align:center;padding:24px 0;">
-        <div style="font-size:36px;margin-bottom:12px;">🌸</div>
-        <div style="font-size:16px;font-weight:700;color:var(--color-text);">Сообщение отправлено!</div>
-        <div style="font-size:13px;color:var(--color-text-light);margin-top:6px;">Ответим в течение 48 часов</div>
+      <button class="btn btn--primary btn--full" id="fb-submit" disabled>
+        Отправить
+      </button>
+    </div>
+
+    <div id="fb-success" style="display:none;text-align:center;padding:48px 0;">
+      <div style="font-size:48px;margin-bottom:16px;">🌸</div>
+      <div style="font-size:18px;font-weight:700;color:var(--color-text);">
+        Сообщение отправлено!
+      </div>
+      <div style="font-size:14px;color:var(--color-text-light);margin-top:8px;">
+        Ответим в течение 48 часов
       </div>
     </div>
   </div>
 </div></div>
+
 <footer class="footer">
   <div class="footer__logo">ROMANSTORE — ГИД</div>
   <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
 </footer>
+
 <script type="module">
-  import { api } from './js/core/Api.js';
-  document.getElementById('fb-submit').addEventListener('click', async () => {
-    const name = document.getElementById('fb-name').value;
-    const contact = document.getElementById('fb-contact').value;
-    const message = document.getElementById('fb-message').value;
-    const consent = document.getElementById('fb-consent').checked;
-    if (!message || !consent) { alert('Заполните сообщение и дайте согласие'); return; }
-    try {
-      await api.submitLead({ firstName: name, contact, question: message, type: 'feedback' });
-      document.querySelector('.legal-page > div').style.display = 'none';
-      document.getElementById('fb-success').style.display = 'block';
-    } catch(e) { alert('Ошибка. Попробуйте позже.'); }
-  });
+import { api }   from './js/core/Api.js';
+import { toast } from './js/components/Toast.js';
+
+const consentEl = document.getElementById('fb-consent');
+const submitBtn = document.getElementById('fb-submit');
+
+// Галочка разблокирует кнопку
+consentEl.addEventListener('change', () => {
+  submitBtn.disabled = !consentEl.checked;
+});
+
+submitBtn.addEventListener('click', async () => {
+  const name    = document.getElementById('fb-name').value.trim();
+  const contact = document.getElementById('fb-contact').value.trim();
+  const message = document.getElementById('fb-message').value.trim();
+
+  if (!message) {
+    toast.warn('Напишите сообщение перед отправкой');
+    return;
+  }
+  if (!consentEl.checked) {
+    toast.warn('Необходимо согласие с политикой конфиденциальности');
+    return;
+  }
+
+  submitBtn.textContent = 'Отправляем...';
+  submitBtn.disabled    = true;
+
+  try {
+    await api.submitLead({
+      firstName: name || null,
+      contact:   contact || null,
+      question:  message,
+      type:      'feedback',
+    });
+    document.getElementById('fb-form').style.display    = 'none';
+    document.getElementById('fb-success').style.display = 'block';
+  } catch (e) {
+    toast.error('Ошибка отправки. Попробуйте позже.');
+    submitBtn.textContent = 'Отправить';
+    submitBtn.disabled    = false;
+  }
+});
 </script>
 </body>
 </html>

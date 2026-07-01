@@ -66,6 +66,7 @@ backend/
     reviewsController.js
   middleware/
     adminAuth.js
+    validate.js
   routes/
     index.js
   services/
@@ -117,9 +118,11 @@ frontend/
       Marquee.js
       Modal.js
       Quiz.js
+      Toast.js
     core/
       Api.js
       Component.js
+      constants.js
     pages/
       AllDoctorsPage.js
       ArticleDetailPage.js
@@ -152,11 +155,218 @@ repomix-output.md
 <files>
 This section contains the contents of the repository's files.
 
-<file path="database/migrate_full_text.sql">
--- Запустить один раз:
--- psql -U postgres -d romanstore_gid -f database/migrate_full_text.sql
+<file path="backend/middleware/validate.js">
+/**
+ * validate.js — централизованная валидация входящих данных
+ */
 
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS full_text TEXT;
+const ALLOWED_CONTACT_METHODS = ['phone', 'telegram', 'whatsapp'];
+const ALLOWED_LEAD_TYPES      = ['book', 'question', 'feedback'];
+const ALLOWED_LEAD_STATUSES   = ['new', 'processed', 'closed'];
+const ALLOWED_TIERS           = ['featured', 'standard'];
+
+function err(res, message, field = null) {
+  return res.status(400).json({ error: message, field });
+}
+
+export function validateLead(req, res, next) {
+  const { firstName, contact, contactMethod, type, question } = req.body;
+
+  if (!contact || typeof contact !== 'string' || contact.trim().length < 3) {
+    return err(res, 'Контакт обязателен (минимум 3 символа)', 'contact');
+  }
+  if (contact.length > 200) {
+    return err(res, 'Контакт слишком длинный', 'contact');
+  }
+  if (firstName && firstName.length > 100) {
+    return err(res, 'Имя слишком длинное', 'firstName');
+  }
+  if (contactMethod && !ALLOWED_CONTACT_METHODS.includes(contactMethod)) {
+    return err(res, 'Недопустимый способ связи', 'contactMethod');
+  }
+  if (type && !ALLOWED_LEAD_TYPES.includes(type)) {
+    return err(res, 'Недопустимый тип заявки', 'type');
+  }
+  if (question && question.length > 1000) {
+    return err(res, 'Вопрос слишком длинный (максимум 1000 символов)', 'question');
+  }
+  next();
+}
+
+export function validateLeadStatus(req, res, next) {
+  const { status } = req.body;
+  if (!status || !ALLOWED_LEAD_STATUSES.includes(status)) {
+    return err(res, `Статус должен быть одним из: ${ALLOWED_LEAD_STATUSES.join(', ')}`, 'status');
+  }
+  next();
+}
+
+export function validateDoctor(req, res, next) {
+  const { name, specialization, tier } = req.body;
+
+  if (!name || typeof name !== 'string' || name.trim().length < 2) {
+    return err(res, 'Имя врача обязательно', 'name');
+  }
+  if (name.length > 200) {
+    return err(res, 'Имя слишком длинное', 'name');
+  }
+  if (!specialization || typeof specialization !== 'string') {
+    return err(res, 'Специализация обязательна', 'specialization');
+  }
+  if (tier && !ALLOWED_TIERS.includes(tier)) {
+    return err(res, `Тир должен быть: ${ALLOWED_TIERS.join(' или ')}`, 'tier');
+  }
+  next();
+}
+
+export function validateArticle(req, res, next) {
+  const { title } = req.body;
+  if (!title || typeof title !== 'string' || title.trim().length < 3) {
+    return err(res, 'Заголовок статьи обязателен', 'title');
+  }
+  if (title.length > 300) {
+    return err(res, 'Заголовок слишком длинный', 'title');
+  }
+  next();
+}
+
+export function validateReview(req, res, next) {
+  const { author_name, text, rating } = req.body;
+  if (!author_name || typeof author_name !== 'string' || author_name.trim().length < 1) {
+    return err(res, 'Имя автора обязательно', 'author_name');
+  }
+  if (!text || typeof text !== 'string' || text.trim().length < 5) {
+    return err(res, 'Текст отзыва обязателен', 'text');
+  }
+  if (text.length > 5000) {
+    return err(res, 'Текст слишком длинный (максимум 5000 символов)', 'text');
+  }
+  if (rating !== undefined) {
+    const r = parseFloat(rating);
+    if (isNaN(r) || r < 1 || r > 5) {
+      return err(res, 'Рейтинг должен быть от 1 до 5', 'rating');
+    }
+  }
+  next();
+}
+</file>
+
+<file path="frontend/js/components/Toast.js">
+/**
+ * Toast — лёгкие уведомления вместо alert()
+ * Использование:
+ *   import { toast } from './Toast.js';
+ *   toast.error('Укажите ваше имя');
+ *   toast.success('Заявка отправлена!');
+ *   toast.warn('Выберите хотя бы один вариант');
+ */
+
+class Toast {
+  constructor() {
+    this._container = null;
+    this._init();
+  }
+
+  _init() {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => this._createContainer());
+    } else {
+      this._createContainer();
+    }
+  }
+
+  _createContainer() {
+    if (this._container) return;
+    this._container = document.createElement('div');
+    this._container.className = 'toast-container';
+    document.body.appendChild(this._container);
+  }
+
+  _show(message, type = 'info', duration = 3500) {
+    if (!this._container) this._createContainer();
+
+    const toast = document.createElement('div');
+    toast.className = `toast toast--${type}`;
+
+    const icons = { success: '✓', error: '✕', warn: '!', info: 'i' };
+    toast.innerHTML = `
+      <span class="toast__icon">${icons[type] || 'i'}</span>
+      <span class="toast__msg">${message}</span>
+      <button class="toast__close" aria-label="Закрыть">✕</button>
+    `;
+
+    toast.querySelector('.toast__close').addEventListener('click', () => this._remove(toast));
+    this._container.appendChild(toast);
+
+    // Анимация появления
+    requestAnimationFrame(() => toast.classList.add('toast--visible'));
+
+    // Автоудаление
+    const timer = setTimeout(() => this._remove(toast), duration);
+    toast._timer = timer;
+
+    return toast;
+  }
+
+  _remove(toast) {
+    clearTimeout(toast._timer);
+    toast.classList.remove('toast--visible');
+    toast.addEventListener('transitionend', () => toast.remove(), { once: true });
+  }
+
+  success(message, duration)  { return this._show(message, 'success', duration); }
+  error(message, duration)    { return this._show(message, 'error', duration || 4500); }
+  warn(message, duration)     { return this._show(message, 'warn', duration); }
+  info(message, duration)     { return this._show(message, 'info', duration); }
+}
+
+export const toast = new Toast();
+</file>
+
+<file path="frontend/js/core/constants.js">
+/**
+ * constants.js — все магические строки и числа в одном месте
+ */
+
+// Типы заявок
+export const LEAD_TYPES = {
+  BOOK:     'book',
+  QUESTION: 'question',
+  FEEDBACK: 'feedback',
+};
+
+// Способы связи
+export const CONTACT_METHODS = {
+  PHONE:    'phone',
+  TELEGRAM: 'telegram',
+  WHATSAPP: 'whatsapp',
+};
+
+// Статусы заявок
+export const LEAD_STATUS = {
+  NEW:       'new',
+  PROCESSED: 'processed',
+  CLOSED:    'closed',
+};
+
+// Таймауты (мс)
+export const TIMEOUTS = {
+  MODAL_CLOSE_AFTER_SUCCESS: 3500,
+  TOAST_DEFAULT:  3500,
+  TOAST_ERROR:    4500,
+};
+
+// Лимиты
+export const LIMITS = {
+  MAX_QUESTION_LENGTH: 500,
+  MAX_NAME_LENGTH:     100,
+};
+
+// Тиры врачей
+export const DOCTOR_TIERS = {
+  FEATURED: 'featured',
+  STANDARD: 'standard',
+};
 </file>
 
 <file path="admin/css/admin.css">
@@ -297,332 +507,6 @@ select.form-input { cursor: pointer; }
   .sidebar__logout { margin: 0; }
   .main-content { padding: 16px; }
 }
-</file>
-
-<file path="admin/js/adminApi.js">
-export class AdminApi {
-  constructor() { this.base = '/api'; }
-
-  get token() { return localStorage.getItem('adminToken'); }
-
-  headers() {
-    return {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${this.token}`,
-    };
-  }
-
-  async req(method, path, body) {
-    const res = await fetch(this.base + path, {
-      method,
-      headers: this.headers(),
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (res.status === 401) {
-      localStorage.removeItem('adminToken');
-      location.href = '/admin-panel/';
-      return;
-    }
-    return res.json();
-  }
-
-  // Лиды
-  getLeads(status)        { return this.req('GET', `/admin/leads${status ? '?status=' + status : ''}`); }
-  updateLeadStatus(id, s) { return this.req('PATCH', `/admin/leads/${id}/status`, { status: s }); }
-
-  // Врачи
-  getDoctors()            { return this.req('GET', '/doctors?limit=200'); }
-  createDoctor(data)      { return this.req('POST', '/admin/doctors', data); }
-  updateDoctor(id, data)  { return this.req('PUT', `/admin/doctors/${id}`, data); }
-  deleteDoctor(id)        { return this.req('DELETE', `/admin/doctors/${id}`); }
-
-  // Статьи
-  getArticles()           { return this.req('GET', '/articles?limit=200'); }
-  createArticle(data)     { return this.req('POST', '/admin/articles', data); }
-  updateArticle(id, data) { return this.req('PUT', `/admin/articles/${id}`, data); }
-  deleteArticle(id)       { return this.req('DELETE', `/admin/articles/${id}`); }
-
-  // Отзывы
-  getReviews()                  { return this.req('GET', '/admin/reviews'); }
-  createReview(data)            { return this.req('POST', '/admin/reviews', data); }
-  toggleReviewVisibility(id)    { return this.req('PATCH', `/admin/reviews/${id}/visibility`, {}); }
-  deleteReview(id)              { return this.req('DELETE', `/admin/reviews/${id}`); }
-
-  // Магазин
-  getProducts()           { return this.req('GET', '/admin/products'); }
-  createProduct(data)     { return this.req('POST', '/admin/products', data); }
-  updateProduct(id, data) { return this.req('PUT', `/admin/products/${id}`, data); }
-  deleteProduct(id)       { return this.req('DELETE', `/admin/products/${id}`); }
-}
-
-export const adminApi = new AdminApi();
-
-export function guardAdmin() {
-  if (!localStorage.getItem('adminToken')) {
-    location.href = '/admin-panel/';
-    return false;
-  }
-  return true;
-}
-
-export function sidebarHTML(active) {
-  return `
-    <div class="sidebar__logo">ROMANSTORE — ГИД<br/>
-      <span style="font-size:10px;opacity:.6;font-weight:400;">Панель управления</span>
-    </div>
-    <nav class="sidebar__nav">
-      <a class="sidebar__link ${active === 'leads'    ? 'active' : ''}" href="leads.html">
-        <span class="sidebar__link-icon">📩</span> Заявки
-      </a>
-      <a class="sidebar__link ${active === 'doctors'  ? 'active' : ''}" href="doctors.html">
-        <span class="sidebar__link-icon">👩‍⚕️</span> Врачи
-      </a>
-      <a class="sidebar__link ${active === 'articles' ? 'active' : ''}" href="articles.html">
-        <span class="sidebar__link-icon">📄</span> Статьи
-      </a>
-      <a class="sidebar__link ${active === 'reviews'  ? 'active' : ''}" href="reviews.html">
-        <span class="sidebar__link-icon">⭐</span> Отзывы
-      </a>
-      <a class="sidebar__link ${active === 'products' ? 'active' : ''}" href="products.html">
-        <span class="sidebar__link-icon">🛍️</span> Магазин
-      </a>
-    </nav>
-    <div class="sidebar__logout"
-         onclick="localStorage.removeItem('adminToken');location.href='/admin-panel/'">
-      Выйти
-    </div>
-  `;
-}
-</file>
-
-<file path="admin/articles.html">
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Статьи — Админка</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/admin.css" />
-</head>
-<body>
-<div class="admin-layout">
-  <div class="sidebar" id="sidebar"></div>
-  <div class="main-content">
-    <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
-      <div>
-        <div class="page-title">Статьи</div>
-        <div class="page-subtitle">Информационные и партнёрские материалы</div>
-      </div>
-      <button class="btn-primary" style="width:auto;" onclick="openAddModal()">+ Добавить статью</button>
-    </div>
-
-    <!-- Пояснение про featured -->
-    <div style="background:#FDF8F3;border:1px solid #E8D5C0;border-radius:12px;padding:14px 18px;margin-bottom:20px;font-size:13px;color:#7A6050;line-height:1.6;">
-      <b>Логика приоритетности статей:</b><br>
-      ⭐ <b>Рекомендованная (Featured)</b> — появляется в лентах «Рекомендуем» и «Специально для вас» на главной и на странице специалистов.<br>
-      📄 <b>Обычная (Standard)</b> — видна только на странице «Все статьи», в ленту рекомендаций не попадает.
-    </div>
-
-    <div class="table-card">
-      <div id="articles-count" style="font-size:13px;color:#A89080;margin-bottom:16px;"></div>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>#</th><th>Заголовок</th><th>Тег</th>
-              <th>Партнёр</th><th>Приоритет</th><th>Дата</th><th>Действия</th>
-            </tr>
-          </thead>
-          <tbody id="articles-tbody"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Add/Edit Modal -->
-<div class="modal-overlay" id="article-modal">
-  <div class="modal" style="max-height:90vh;overflow-y:auto;">
-    <button class="modal-close" onclick="closeModal()">✕</button>
-    <div class="modal-title" id="modal-title">Добавить статью</div>
-    <div id="modal-error" class="error-msg"></div>
-    <input type="hidden" id="a-id" />
-
-    <div class="form-group">
-      <label class="form-label">Заголовок *</label>
-      <input class="form-input" id="a-title" placeholder="Заголовок статьи" />
-    </div>
-    <div class="form-group">
-      <label class="form-label">Подзаголовок</label>
-      <input class="form-input" id="a-subtitle" />
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-      <div class="form-group">
-        <label class="form-label">Тег</label>
-        <select class="form-input" id="a-tag">
-          <option value="Планирование">Планирование</option>
-          <option value="Беременность">Беременность</option>
-          <option value="Материнство">Материнство</option>
-          <option value="Питание">Питание</option>
-          <option value="Психология">Психология</option>
-          <option value="Здоровье">Здоровье</option>
-          <option value="Восстановление">Восстановление</option>
-          <option value="ГВ">Грудное вскармливание</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label class="form-label">
-          Приоритет
-          <span style="font-size:11px;color:#A89080;display:block;font-weight:400;">
-            Featured = попадает в ленту рекомендаций
-          </span>
-        </label>
-        <select class="form-input" id="a-featured">
-          <option value="true">⭐ Рекомендованная (Featured)</option>
-          <option value="false" selected>📄 Обычная (Standard)</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label class="form-label">Партнёр / бренд</label>
-        <input class="form-input" id="a-partner" placeholder="Мать и Дитя" />
-      </div>
-      <div class="form-group">
-        <label class="form-label">Логотип партнёра (URL)</label>
-        <input class="form-input" id="a-logo" placeholder="https://..." />
-      </div>
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">Фото статьи (URL)</label>
-        <input class="form-input" id="a-image" placeholder="https://..." />
-      </div>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Краткое описание (для карточки)</label>
-      <textarea class="form-input" id="a-excerpt" rows="2" placeholder="Краткое описание..."></textarea>
-    </div>
-    <div class="form-group">
-      <label class="form-label">Полный текст статьи (HTML)</label>
-      <textarea class="form-input" id="a-content" rows="8" placeholder="<p>Текст статьи...</p>"></textarea>
-    </div>
-
-    <button class="btn-primary" style="margin-top:16px;" onclick="saveArticle()">Сохранить</button>
-  </div>
-</div>
-
-<script type="module">
-import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
-if (!guardAdmin()) throw new Error('not auth');
-document.getElementById('sidebar').innerHTML = sidebarHTML('articles');
-
-async function load() {
-  const data = await adminApi.getArticles();
-  const articles = data?.articles || [];
-  const featured = articles.filter(a => a.is_featured).length;
-  document.getElementById('articles-count').textContent =
-    `Всего: ${articles.length} (⭐ Featured: ${featured}, 📄 Standard: ${articles.length - featured})`;
-
-  const tbody = document.getElementById('articles-tbody');
-  if (!articles.length) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#A89080;padding:32px;">Статей пока нет</td></tr>';
-    return;
-  }
-
-  tbody.innerHTML = articles.map(a => `
-    <tr>
-      <td>${a.id}</td>
-      <td style="max-width:260px;">
-        ${a.image_url ? `<img src="${a.image_url}" style="width:36px;height:36px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px;">` : ''}
-        <b>${a.title}</b>
-      </td>
-      <td><span class="badge badge-standard">${a.tag || '—'}</span></td>
-      <td>${a.partner_name || '<span style="opacity:.4">—</span>'}</td>
-      <td>
-        <span class="badge ${a.is_featured ? 'badge-featured' : 'badge-standard'}">
-          ${a.is_featured ? '⭐ Featured' : '📄 Standard'}
-        </span>
-      </td>
-      <td>${new Date(a.published_at || a.created_at).toLocaleDateString('ru')}</td>
-      <td style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(a)})'>Ред.</button>
-        <button class="btn-delete" onclick="deleteArticle(${a.id})">Удалить</button>
-      </td>
-    </tr>
-  `).join('');
-}
-
-function clearForm() {
-  ['a-title','a-subtitle','a-partner','a-logo','a-image','a-excerpt','a-content'].forEach(
-    id => document.getElementById(id).value = ''
-  );
-  document.getElementById('a-tag').value = 'Планирование';
-  document.getElementById('a-featured').value = 'false';
-  document.getElementById('a-id').value = '';
-}
-
-window.openAddModal = () => {
-  clearForm();
-  document.getElementById('modal-title').textContent = 'Добавить статью';
-  document.getElementById('modal-error').textContent = '';
-  document.getElementById('article-modal').classList.add('active');
-};
-
-window.openEditModal = (a) => {
-  clearForm();
-  document.getElementById('modal-title').textContent = 'Редактировать статью';
-  document.getElementById('modal-error').textContent = '';
-  document.getElementById('a-id').value = a.id;
-  document.getElementById('a-title').value = a.title || '';
-  document.getElementById('a-subtitle').value = a.subtitle || '';
-  document.getElementById('a-tag').value = a.tag || 'Планирование';
-  document.getElementById('a-featured').value = a.is_featured ? 'true' : 'false';
-  document.getElementById('a-partner').value = a.partner_name || '';
-  document.getElementById('a-logo').value = a.partner_logo_url || '';
-  document.getElementById('a-image').value = a.image_url || '';
-  document.getElementById('a-excerpt').value = a.excerpt || '';
-  document.getElementById('a-content').value = a.content || '';
-  document.getElementById('article-modal').classList.add('active');
-};
-
-window.closeModal = () => {
-  document.getElementById('article-modal').classList.remove('active');
-};
-
-window.saveArticle = async () => {
-  const title = document.getElementById('a-title').value.trim();
-  if (!title) {
-    document.getElementById('modal-error').textContent = 'Заголовок обязателен';
-    return;
-  }
-  const data = {
-    title,
-    subtitle:         document.getElementById('a-subtitle').value.trim() || null,
-    tag:              document.getElementById('a-tag').value,
-    is_featured:      document.getElementById('a-featured').value === 'true',
-    partner_name:     document.getElementById('a-partner').value.trim() || null,
-    partner_logo_url: document.getElementById('a-logo').value.trim() || null,
-    image_url:        document.getElementById('a-image').value.trim() || null,
-    excerpt:          document.getElementById('a-excerpt').value.trim() || null,
-    content:          document.getElementById('a-content').value.trim() || null,
-  };
-  const editId = document.getElementById('a-id').value;
-  const res = editId
-    ? await adminApi.updateArticle(editId, data)
-    : await adminApi.createArticle(data);
-
-  if (res?.article) { closeModal(); load(); }
-  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка';
-};
-
-window.deleteArticle = async (id) => {
-  if (!confirm('Скрыть статью?')) return;
-  await adminApi.deleteArticle(id);
-  load();
-};
-
-load();
-</script>
-</body>
-</html>
 </file>
 
 <file path="admin/doctors.html">
@@ -1367,243 +1251,6 @@ load();
 </html>
 </file>
 
-<file path="admin/reviews.html">
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Отзывы — Админка</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/admin.css" />
-</head>
-<body>
-<div class="admin-layout">
-  <div class="sidebar" id="sidebar"></div>
-  <div class="main-content">
-    <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
-      <div>
-        <div class="page-title">Отзывы</div>
-        <div class="page-subtitle">Управление отзывами на главной странице</div>
-      </div>
-      <button class="btn-primary" style="width:auto;" onclick="openAddModal()">+ Добавить отзыв</button>
-    </div>
-
-    <div class="table-card">
-      <div id="reviews-count" style="font-size:13px;color:#A89080;margin-bottom:16px;"></div>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Автор</th>
-              <th>Рейтинг</th>
-              <th>Заголовок</th>
-              <th>Врач</th>
-              <th>Видимость</th>
-              <th>Дата</th>
-              <th>Действия</th>
-            </tr>
-          </thead>
-          <tbody id="reviews-tbody"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Модалка добавления/редактирования -->
-<div class="modal-overlay" id="review-modal">
-  <div class="modal" style="max-width:600px;">
-    <button class="modal-close" onclick="closeModal()">✕</button>
-    <div class="modal-title" id="modal-title">Добавить отзыв</div>
-    <div id="modal-error" class="error-msg"></div>
-    <input type="hidden" id="r-id" />
-
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-      <div class="form-group">
-        <label class="form-label">Имя автора *</label>
-        <input class="form-input" id="r-author" placeholder="Алина Г." />
-      </div>
-      <div class="form-group">
-        <label class="form-label">Рейтинг</label>
-        <select class="form-input" id="r-rating">
-          <option value="5">⭐⭐⭐⭐⭐ (5)</option>
-          <option value="4">⭐⭐⭐⭐ (4)</option>
-          <option value="3">⭐⭐⭐ (3)</option>
-        </select>
-      </div>
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">Заголовок</label>
-        <input class="form-input" id="r-title" placeholder="Наблюдение у гинеколога" />
-      </div>
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">Краткий текст * <span style="font-weight:400;color:#A89080;">(показывается в карточке на главной)</span></label>
-        <textarea class="form-input" id="r-text" rows="3" placeholder="Короткий отзыв для карточки..."></textarea>
-      </div>
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">Развёрнутый текст <span style="font-weight:400;color:#A89080;">(показывается на странице отзыва — можно писать абзацами через пустую строку)</span></label>
-        <textarea class="form-input" id="r-full-text" rows="10" placeholder="Первый абзац...
-
-Второй абзац...
-
-Третий абзац..."></textarea>
-      </div>
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">Прикрепить к врачу (необязательно)</label>
-        <select class="form-input" id="r-doctor">
-          <option value="">— без привязки —</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label class="form-label">Показывать на сайте</label>
-        <select class="form-input" id="r-visible">
-          <option value="true">Да (видим)</option>
-          <option value="false">Нет (скрыт)</option>
-        </select>
-      </div>
-    </div>
-
-    <button class="btn-primary" style="margin-top:16px;" onclick="saveReview()">Сохранить</button>
-  </div>
-</div>
-
-<script type="module">
-import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
-if (!guardAdmin()) throw new Error('not auth');
-document.getElementById('sidebar').innerHTML = sidebarHTML('reviews');
-
-let allDoctors = [];
-
-async function load() {
-  const [rData, dData] = await Promise.all([adminApi.getReviews(), adminApi.getDoctors()]);
-  allDoctors = dData?.doctors || dData?.featured?.concat(dData?.standard || []) || [];
-
-  // Заполняем select врачей (очищаем сначала кроме первого пустого)
-  const sel = document.getElementById('r-doctor');
-  while (sel.options.length > 1) sel.remove(1);
-  allDoctors.forEach(d => {
-    const o = document.createElement('option');
-    o.value = d.id;
-    o.textContent = d.name + ' — ' + d.specialization;
-    sel.appendChild(o);
-  });
-
-  const reviews = rData?.reviews || [];
-  document.getElementById('reviews-count').textContent = `Всего: ${reviews.length}`;
-
-  const tbody = document.getElementById('reviews-tbody');
-  if (!reviews.length) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#A89080;padding:32px;">Отзывов пока нет</td></tr>';
-    return;
-  }
-
-  tbody.innerHTML = reviews.map(r => `
-    <tr>
-      <td>${r.id}</td>
-      <td><b>${r.author_name}</b></td>
-      <td>${'⭐'.repeat(Math.round(r.rating || 5))}</td>
-      <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-        ${r.title || '<span style="opacity:.4">—</span>'}
-      </td>
-      <td>${r.doctor_name || '<span style="opacity:.4">без врача</span>'}</td>
-      <td>
-        <span class="badge ${r.is_visible ? 'badge-featured' : 'badge-standard'}"
-              style="cursor:pointer;" onclick="toggleVisibility(${r.id}, this)">
-          ${r.is_visible ? 'Виден' : 'Скрыт'}
-        </span>
-      </td>
-      <td>${new Date(r.created_at).toLocaleDateString('ru')}</td>
-      <td style="display:flex;gap:6px;">
-        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(r).replace(/'/g, "&#39;")})'>Ред.</button>
-        <button class="btn-delete" onclick="deleteReview(${r.id})">Удалить</button>
-      </td>
-    </tr>
-  `).join('');
-}
-
-function clearForm() {
-  document.getElementById('r-id').value        = '';
-  document.getElementById('r-author').value    = '';
-  document.getElementById('r-title').value     = '';
-  document.getElementById('r-text').value      = '';
-  document.getElementById('r-full-text').value = '';
-  document.getElementById('r-rating').value    = '5';
-  document.getElementById('r-visible').value   = 'true';
-  document.getElementById('r-doctor').value    = '';
-  document.getElementById('modal-error').textContent = '';
-}
-
-window.openAddModal = () => {
-  clearForm();
-  document.getElementById('modal-title').textContent = 'Добавить отзыв';
-  document.getElementById('review-modal').classList.add('active');
-};
-
-window.openEditModal = (r) => {
-  clearForm();
-  document.getElementById('modal-title').textContent = 'Редактировать отзыв';
-  document.getElementById('r-id').value        = r.id;
-  document.getElementById('r-author').value    = r.author_name || '';
-  document.getElementById('r-title').value     = r.title || '';
-  document.getElementById('r-text').value      = r.text || '';
-  document.getElementById('r-full-text').value = r.full_text || '';
-  document.getElementById('r-rating').value    = String(Math.round(r.rating || 5));
-  document.getElementById('r-visible').value   = String(r.is_visible !== false);
-  document.getElementById('r-doctor').value    = r.doctor_id || '';
-  document.getElementById('review-modal').classList.add('active');
-};
-
-window.closeModal = () => {
-  document.getElementById('review-modal').classList.remove('active');
-};
-
-window.saveReview = async () => {
-  const author_name = document.getElementById('r-author').value.trim();
-  const text        = document.getElementById('r-text').value.trim();
-  if (!author_name || !text) {
-    document.getElementById('modal-error').textContent = 'Имя и краткий текст обязательны';
-    return;
-  }
-  const payload = {
-    author_name,
-    rating:    parseFloat(document.getElementById('r-rating').value),
-    title:     document.getElementById('r-title').value.trim() || null,
-    text,
-    full_text: document.getElementById('r-full-text').value.trim() || null,
-    doctor_id: document.getElementById('r-doctor').value || null,
-    is_visible: document.getElementById('r-visible').value === 'true',
-  };
-
-  const editId = document.getElementById('r-id').value;
-  const res = editId
-    ? await adminApi.updateReview(editId, payload)
-    : await adminApi.createReview(payload);
-
-  if (res?.review) { closeModal(); load(); }
-  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка сохранения';
-};
-
-window.toggleVisibility = async (id, el) => {
-  const res = await adminApi.toggleReviewVisibility(id);
-  if (res?.review) {
-    el.textContent = res.review.is_visible ? 'Виден' : 'Скрыт';
-    el.className   = `badge ${res.review.is_visible ? 'badge-featured' : 'badge-standard'}`;
-  }
-};
-
-window.deleteReview = async (id) => {
-  if (!confirm('Удалить отзыв?')) return;
-  await adminApi.deleteReview(id);
-  load();
-};
-
-load();
-</script>
-</body>
-</html>
-</file>
-
 <file path="backend/config/db.js">
 import pg from 'pg';
 import dotenv from 'dotenv';
@@ -1679,120 +1326,6 @@ export const adminController = {
       { expiresIn: '7d' }
     );
     res.json({ token });
-  },
-};
-</file>
-
-<file path="backend/controllers/articlesController.js">
-import { query } from '../config/db.js';
-
-export const articlesController = {
-
-  async getAll(req, res) {
-    try {
-      const { limit = 50, tag, featured } = req.query;
-      let sql = `SELECT * FROM articles WHERE is_active = TRUE`;
-      const params = [];
-
-      if (tag) {
-        params.push(tag);
-        sql += ` AND tag = $${params.length}`;
-      }
-      if (featured === 'true') {
-        sql += ` AND is_featured = TRUE`;
-      }
-
-      sql += ` ORDER BY is_featured DESC, published_at DESC LIMIT $${params.length + 1}`;
-      params.push(limit);
-
-      const { rows } = await query(sql, params);
-
-      // Разделяем: рекомендованные (is_featured=true) и обычные
-      const featuredArticles = rows.filter(a => a.is_featured);
-      const standardArticles = rows.filter(a => !a.is_featured);
-
-      res.json({ articles: rows, featured: featuredArticles, standard: standardArticles });
-    } catch (err) {
-      console.error(err);
-      res.status(500).json({ error: 'Ошибка сервера' });
-    }
-  },
-
-  async getById(req, res) {
-    try {
-      const { rows } = await query(
-        'SELECT * FROM articles WHERE id = $1 AND is_active = TRUE',
-        [req.params.id]
-      );
-      if (!rows.length) return res.status(404).json({ error: 'Статья не найдена' });
-      const article = rows[0];
-
-      const { rows: doctors } = await query(
-        `SELECT d.* FROM doctors d
-         JOIN article_doctors ad ON d.id = ad.doctor_id
-         WHERE ad.article_id = $1 AND d.is_active = TRUE`,
-        [article.id]
-      );
-      res.json({ article: { ...article, doctors } });
-    } catch (err) {
-      console.error(err);
-      res.status(500).json({ error: 'Ошибка сервера' });
-    }
-  },
-
-  // ADMIN: создать
-  async create(req, res) {
-    try {
-      const {
-        title, subtitle, tag, excerpt, content, image_url,
-        partner_name, partner_logo_url, is_featured
-      } = req.body;
-      if (!title) return res.status(400).json({ error: 'Заголовок обязателен' });
-
-      const { rows } = await query(
-        `INSERT INTO articles
-           (title, subtitle, tag, excerpt, content, image_url, partner_name, partner_logo_url, is_featured)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-        [title, subtitle || null, tag || null, excerpt || null, content || null,
-         image_url || null, partner_name || null, partner_logo_url || null, is_featured === true || is_featured === 'true']
-      );
-      res.json({ article: rows[0] });
-    } catch (err) {
-      console.error(err);
-      res.status(500).json({ error: 'Ошибка создания статьи' });
-    }
-  },
-
-  // ADMIN: обновить
-  async update(req, res) {
-    try {
-      const {
-        title, subtitle, tag, excerpt, content, image_url,
-        partner_name, partner_logo_url, is_featured
-      } = req.body;
-      const { rows } = await query(
-        `UPDATE articles
-         SET title=$2, subtitle=$3, tag=$4, excerpt=$5, content=$6,
-             image_url=$7, partner_name=$8, partner_logo_url=$9, is_featured=$10
-         WHERE id=$1 RETURNING *`,
-        [req.params.id, title, subtitle, tag, excerpt, content,
-         image_url, partner_name, partner_logo_url, is_featured === true || is_featured === 'true']
-      );
-      res.json({ article: rows[0] });
-    } catch (err) {
-      console.error(err);
-      res.status(500).json({ error: 'Ошибка обновления' });
-    }
-  },
-
-  // ADMIN: удалить (мягкое)
-  async remove(req, res) {
-    try {
-      await query('UPDATE articles SET is_active = FALSE WHERE id = $1', [req.params.id]);
-      res.json({ success: true });
-    } catch (err) {
-      res.status(500).json({ error: 'Ошибка удаления' });
-    }
   },
 };
 </file>
@@ -2299,67 +1832,6 @@ export function adminAuth(req, res, next) {
 }
 </file>
 
-<file path="backend/routes/index.js">
-import { Router } from 'express';
-import { doctorsController }  from '../controllers/doctorsController.js';
-import { articlesController } from '../controllers/articlesController.js';
-import { leadsController }    from '../controllers/leadsController.js';
-import { quizController }     from '../controllers/quizController.js';
-import { adminController }    from '../controllers/adminController.js';
-import { reviewsController }  from '../controllers/reviewsController.js';
-import { productsController } from '../controllers/productsController.js';
-import { adminAuth }          from '../middleware/adminAuth.js';
-
-const router = Router();
-
-// ── Public ────────────────────────────────────────────────────────
-router.get('/doctors',           doctorsController.getAll);
-router.get('/doctors/:id',       doctorsController.getById);
-
-router.get('/articles',          articlesController.getAll);
-router.get('/articles/:id',      articlesController.getById);
-
-router.get('/reviews',           reviewsController.getPublic);
-router.get('/reviews/:id',       reviewsController.getById);   // ← страница отзыва
-
-router.get('/products',          productsController.getAll);
-
-router.post('/leads',            leadsController.create);
-router.post('/quiz/match',       quizController.match);
-
-// ── Admin auth ────────────────────────────────────────────────────
-router.post('/admin/login',      adminController.login);
-
-// ── Admin: Лиды ──────────────────────────────────────────────────
-router.get('/admin/leads',                    adminAuth, leadsController.getAll);
-router.patch('/admin/leads/:id/status',       adminAuth, leadsController.updateStatus);
-
-// ── Admin: Врачи ─────────────────────────────────────────────────
-router.post('/admin/doctors',                 adminAuth, doctorsController.create);
-router.put('/admin/doctors/:id',              adminAuth, doctorsController.update);
-router.delete('/admin/doctors/:id',           adminAuth, doctorsController.remove);
-
-// ── Admin: Статьи ────────────────────────────────────────────────
-router.post('/admin/articles',                adminAuth, articlesController.create);
-router.put('/admin/articles/:id',             adminAuth, articlesController.update);
-router.delete('/admin/articles/:id',          adminAuth, articlesController.remove);
-
-// ── Admin: Отзывы ────────────────────────────────────────────────
-router.get('/admin/reviews',                  adminAuth, reviewsController.getAll);
-router.post('/admin/reviews',                 adminAuth, reviewsController.create);
-router.put('/admin/reviews/:id',              adminAuth, reviewsController.update);
-router.patch('/admin/reviews/:id/visibility', adminAuth, reviewsController.toggleVisibility);
-router.delete('/admin/reviews/:id',           adminAuth, reviewsController.remove);
-
-// ── Admin: Товары ────────────────────────────────────────────────
-router.get('/admin/products',                 adminAuth, productsController.getAll);
-router.post('/admin/products',                adminAuth, productsController.create);
-router.put('/admin/products/:id',             adminAuth, productsController.update);
-router.delete('/admin/products/:id',          adminAuth, productsController.remove);
-
-export default router;
-</file>
-
 <file path="backend/services/telegram.js">
 /**
  * Telegram-уведомления
@@ -2434,49 +1906,91 @@ dotenv.config();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app  = express();
 const PORT = process.env.PORT || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
 
-// ── Безопасность ────────────────────────────────────────────────
-// contentSecurityPolicy отключаем — он блокирует inline scripts в admin
+// ── Логгер (простой, без зависимостей) ──────────────────────────
+const log = {
+  info:  (...args) => console.log(`[${new Date().toISOString()}] INFO `, ...args),
+  warn:  (...args) => console.warn(`[${new Date().toISOString()}] WARN `, ...args),
+  error: (...args) => console.error(`[${new Date().toISOString()}] ERROR`, ...args),
+};
+
+// ── Helmet ───────────────────────────────────────────────────────
 app.use(helmet({
-  contentSecurityPolicy: false,
+  // CSP отключаем только в разработке — в проде включить и настроить
+  contentSecurityPolicy: IS_PROD ? {
+    directives: {
+      defaultSrc:  ["'self'"],
+      scriptSrc:   ["'self'", "'unsafe-inline'", 'fonts.googleapis.com'],
+      styleSrc:    ["'self'", "'unsafe-inline'", 'fonts.googleapis.com', 'fonts.gstatic.com'],
+      fontSrc:     ["'self'", 'fonts.gstatic.com'],
+      imgSrc:      ["'self'", 'data:', 'https:'],
+      connectSrc:  ["'self'"],
+    },
+  } : false,
   crossOriginEmbedderPolicy: false,
 }));
 
-// CORS — разрешаем локальную разработку
+// ── CORS ─────────────────────────────────────────────────────────
+const ALLOWED_ORIGINS = IS_PROD
+  ? (process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean)
+  : ['http://localhost:3000', 'http://localhost:5173', 'http://127.0.0.1:3000'];
+
 app.use(cors({
-  origin: '*',
+  origin: (origin, callback) => {
+    // Разрешаем запросы без origin (Postman, мобильные)
+    if (!origin) return callback(null, true);
+    if (!IS_PROD || ALLOWED_ORIGINS.includes(origin)) {
+      return callback(null, true);
+    }
+    log.warn('CORS заблокировал:', origin);
+    callback(new Error('Not allowed by CORS'));
+  },
   credentials: true,
 }));
 
-// Rate limiting
-const limiter = rateLimit({
+// ── Размер запроса ───────────────────────────────────────────────
+app.use(express.json({ limit: '100kb' }));
+
+// ── Rate limit ───────────────────────────────────────────────────
+// Общий лимит на API
+app.use('/api', rateLimit({
   windowMs: 60 * 1000,
   max: 200,
   message: { error: 'Слишком много запросов, подождите минуту' },
   standardHeaders: true,
   legacyHeaders: false,
-});
-const leadsLimiter = rateLimit({
+}));
+
+// Строгий лимит на отправку заявок
+app.use('/api/leads', rateLimit({
   windowMs: 60 * 1000,
-  max: 10,
+  max: 5,
   message: { error: 'Подождите перед следующей отправкой' },
+}));
+
+// Лимит на логин в админку
+app.use('/api/admin/login', rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 минут
+  max: 10,
+  message: { error: 'Слишком много попыток входа' },
+}));
+
+// ── Логирование запросов ─────────────────────────────────────────
+app.use((req, _res, next) => {
+  if (!req.path.startsWith('/api')) return next();
+  log.info(`${req.method} ${req.path}`);
+  next();
 });
 
-app.use('/api', limiter);
-app.use('/api/leads', leadsLimiter);
-
-app.use(express.json({ limit: '1mb' }));
-
-// ── API ─────────────────────────────────────────────────────────
+// ── API ──────────────────────────────────────────────────────────
 app.use('/api', routes);
 
-// ── Админка ─────────────────────────────────────────────────────
+// ── Статика ──────────────────────────────────────────────────────
 app.use('/admin-panel', express.static(path.join(__dirname, '../admin')));
-
-// ── Фронтенд ────────────────────────────────────────────────────
 app.use(express.static(path.join(__dirname, '../frontend')));
 
-// ── Умный fallback — не ломает навигацию ────────────────────────
+// ── Fallback для SPA ─────────────────────────────────────────────
 app.get('*', (req, res) => {
   if (req.path.startsWith('/api')) {
     return res.status(404).json({ error: 'Not found' });
@@ -2490,17 +2004,47 @@ app.get('*', (req, res) => {
   });
 });
 
-// ── Запуск ──────────────────────────────────────────────────────
+// ── Централизованный обработчик ошибок ───────────────────────────
+// Должен быть ПОСЛЕДНИМ middleware
+app.use((err, req, res, _next) => {
+  log.error(`${req.method} ${req.path} →`, err.message);
+
+  // CORS ошибка
+  if (err.message === 'Not allowed by CORS') {
+    return res.status(403).json({ error: 'Доступ запрещён' });
+  }
+
+  // Ошибка парсинга JSON
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Неверный формат данных' });
+  }
+
+  // Всё остальное
+  const status = err.status || err.statusCode || 500;
+  res.status(status).json({
+    error: IS_PROD ? 'Внутренняя ошибка сервера' : err.message,
+  });
+});
+
+// ── Запуск ───────────────────────────────────────────────────────
 app.listen(PORT, () => {
-  console.log(`\n🌸 ROMANSTORE — ГИД запущен!`);
-  console.log(`   Сайт:    http://localhost:${PORT}`);
-  console.log(`   Админка: http://localhost:${PORT}/admin-panel`);
-  console.log(`   API:     http://localhost:${PORT}/api\n`);
+  log.info(`🌸 ROMANSTORE — ГИД запущен`);
+  log.info(`   Сайт:    http://localhost:${PORT}`);
+  log.info(`   Админка: http://localhost:${PORT}/admin-panel`);
+  log.info(`   API:     http://localhost:${PORT}/api`);
+  log.info(`   Режим:   ${IS_PROD ? 'PRODUCTION' : 'development'}`);
 });
 
 process.on('SIGTERM', () => { pool.end(() => process.exit(0)); });
-process.on('uncaughtException',  (err) => console.error('Ошибка:', err));
-process.on('unhandledRejection', (err) => console.error('Promise:', err));
+process.on('uncaughtException',  (err) => log.error('Необработанная ошибка:', err));
+process.on('unhandledRejection', (err) => log.error('Необработанный Promise:', err));
+</file>
+
+<file path="database/migrate_full_text.sql">
+-- Запустить один раз:
+-- psql -U postgres -d romanstore_gid -f database/migrate_full_text.sql
+
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS full_text TEXT;
 </file>
 
 <file path="database/schema.sql">
@@ -4076,20 +3620,19 @@ export class Marquee extends Component {
 <file path="frontend/js/components/Quiz.js">
 import { Component } from '../core/Component.js';
 import { api } from '../core/Api.js';
+import { toast } from './Toast.js';
 
 export class Quiz extends Component {
   constructor(selector) {
     super(selector);
     this.currentStep = 0;
     this.answers = { stage: null, categories: [] };
-    // НЕ инициализируем _slides и _progressDots здесь —
-    // они заполняются в init() который вызывается внутри super()
   }
 
   init() {
-    this._slides = Array.from(this.el.querySelectorAll('.quiz-slide'));
+    this._slides       = Array.from(this.el.querySelectorAll('.quiz-slide'));
     this._progressDots = Array.from(document.querySelectorAll('.quiz-progress__dot'));
-    this._thinking = document.getElementById('quiz-thinking');
+    this._thinking     = document.getElementById('quiz-thinking');
 
     this._bindEvents();
     this._showSlide(0);
@@ -4115,12 +3658,8 @@ export class Quiz extends Component {
   }
 
   _showSlide(index) {
-    this._slides.forEach((s, i) => {
-      s.classList.toggle('active', i === index);
-    });
-    this._progressDots.forEach((d, i) => {
-      d.classList.toggle('active', i <= index);
-    });
+    this._slides.forEach((s, i) => s.classList.toggle('active', i === index));
+    this._progressDots.forEach((d, i) => d.classList.toggle('active', i <= index));
     this.currentStep = index;
   }
 
@@ -4139,10 +3678,11 @@ export class Quiz extends Component {
     const selected = currentSlide.querySelectorAll('.quiz-option.selected');
 
     if (selected.length === 0) {
+      // Лёгкое встряхивание слайда
       currentSlide.style.animation = 'none';
       currentSlide.offsetHeight;
       currentSlide.style.animation = '';
-      alert('Пожалуйста, выберите хотя бы один вариант');
+      toast.warn('Пожалуйста, выберите хотя бы один вариант');
       return;
     }
 
@@ -4158,21 +3698,23 @@ export class Quiz extends Component {
       this._showSlide(nextStep);
     } else {
       this._slides.forEach(s => s.classList.remove('active'));
-      if (this._thinking) {
-        this._thinking.classList.add('active');
-      }
-      await this._submitAndRedirect();
-    }
-  }
+      if (this._thinking) this._thinking.classList.add('active');
 
-  async _submitAndRedirect() {
-    try {
-      sessionStorage.setItem('quizAnswers', JSON.stringify(this.answers));
-      await new Promise(r => setTimeout(r, 2200));
-      window.location.href = `results.html?stage=${this.answers.stage}&cats=${this.answers.categories.join(',')}`;
-    } catch (err) {
-      console.error(err);
-      window.location.href = 'results.html';
+      try {
+        await api.post('/quiz/match', {
+          stage:      this.answers.stage,
+          categories: this.answers.categories,
+        });
+
+        const params = new URLSearchParams({
+          stage: this.answers.stage,
+          cats:  this.answers.categories.join(','),
+        });
+        window.location.href = `results.html?${params}`;
+      } catch (e) {
+        if (this._thinking) this._thinking.classList.remove('active');
+        toast.error('Не удалось загрузить результаты. Попробуйте ещё раз.');
+      }
     }
   }
 }
@@ -5356,58 +4898,108 @@ init();
 <head>
   <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Обратная связь — ROMANSTORE ГИД</title>
-  <link rel="stylesheet" href="css/reset.css" /><link rel="stylesheet" href="css/variables.css" /><link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
 </head>
 <body>
 <div class="page-wrapper"><div class="page-content">
-  <header class="header"><a href="index.html" class="header__logo">← На главную</a></header>
+  <header class="header">
+    <a href="javascript:history.back()" class="header__back">← Назад</a>
+    <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
+  </header>
   <div class="legal-page">
     <h1 class="legal-page__title">Обратная связь</h1>
     <p class="legal-page__date">Ответим в течение 48 часов</p>
-    <div style="margin-top:24px;">
+    <div id="fb-form" style="margin-top:24px;">
       <div class="form-group">
         <label class="form-label">Ваше имя</label>
-        <input class="form-input" id="fb-name" type="text" placeholder="Имя" />
+        <input class="form-input" id="fb-name" type="text" placeholder="Имя" autocomplete="given-name" />
       </div>
       <div class="form-group">
         <label class="form-label">Контакт для ответа</label>
-        <input class="form-input" id="fb-contact" type="text" placeholder="Email, Telegram или телефон" />
+        <input class="form-input" id="fb-contact" type="text"
+               placeholder="Email, Telegram или телефон" />
       </div>
       <div class="form-group">
-        <label class="form-label">Сообщение</label>
-        <textarea class="form-input" id="fb-message" rows="5" placeholder="Напишите ваш вопрос или пожелание..."></textarea>
+        <label class="form-label">Сообщение *</label>
+        <textarea class="form-input" id="fb-message" rows="5"
+                  placeholder="Напишите ваш вопрос или пожелание..."
+                  maxlength="1000"></textarea>
       </div>
       <div class="form-checkbox">
         <input type="checkbox" id="fb-consent" />
-        <label for="fb-consent">Согласен(а) на обработку персональных данных в соответствии с <a href="privacy.html">Политикой конфиденциальности</a></label>
+        <label for="fb-consent">
+          Согласна на обработку персональных данных в соответствии с
+          <a href="privacy.html">Политикой конфиденциальности</a>
+        </label>
       </div>
-      <button class="btn btn--primary btn--full" id="fb-submit">Отправить</button>
-      <div id="fb-success" style="display:none;text-align:center;padding:24px 0;">
-        <div style="font-size:36px;margin-bottom:12px;">🌸</div>
-        <div style="font-size:16px;font-weight:700;color:var(--color-text);">Сообщение отправлено!</div>
-        <div style="font-size:13px;color:var(--color-text-light);margin-top:6px;">Ответим в течение 48 часов</div>
+      <button class="btn btn--primary btn--full" id="fb-submit" disabled>
+        Отправить
+      </button>
+    </div>
+
+    <div id="fb-success" style="display:none;text-align:center;padding:48px 0;">
+      <div style="font-size:48px;margin-bottom:16px;">🌸</div>
+      <div style="font-size:18px;font-weight:700;color:var(--color-text);">
+        Сообщение отправлено!
+      </div>
+      <div style="font-size:14px;color:var(--color-text-light);margin-top:8px;">
+        Ответим в течение 48 часов
       </div>
     </div>
   </div>
 </div></div>
+
 <footer class="footer">
   <div class="footer__logo">ROMANSTORE — ГИД</div>
   <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
 </footer>
+
 <script type="module">
-  import { api } from './js/core/Api.js';
-  document.getElementById('fb-submit').addEventListener('click', async () => {
-    const name = document.getElementById('fb-name').value;
-    const contact = document.getElementById('fb-contact').value;
-    const message = document.getElementById('fb-message').value;
-    const consent = document.getElementById('fb-consent').checked;
-    if (!message || !consent) { alert('Заполните сообщение и дайте согласие'); return; }
-    try {
-      await api.submitLead({ firstName: name, contact, question: message, type: 'feedback' });
-      document.querySelector('.legal-page > div').style.display = 'none';
-      document.getElementById('fb-success').style.display = 'block';
-    } catch(e) { alert('Ошибка. Попробуйте позже.'); }
-  });
+import { api }   from './js/core/Api.js';
+import { toast } from './js/components/Toast.js';
+
+const consentEl = document.getElementById('fb-consent');
+const submitBtn = document.getElementById('fb-submit');
+
+// Галочка разблокирует кнопку
+consentEl.addEventListener('change', () => {
+  submitBtn.disabled = !consentEl.checked;
+});
+
+submitBtn.addEventListener('click', async () => {
+  const name    = document.getElementById('fb-name').value.trim();
+  const contact = document.getElementById('fb-contact').value.trim();
+  const message = document.getElementById('fb-message').value.trim();
+
+  if (!message) {
+    toast.warn('Напишите сообщение перед отправкой');
+    return;
+  }
+  if (!consentEl.checked) {
+    toast.warn('Необходимо согласие с политикой конфиденциальности');
+    return;
+  }
+
+  submitBtn.textContent = 'Отправляем...';
+  submitBtn.disabled    = true;
+
+  try {
+    await api.submitLead({
+      firstName: name || null,
+      contact:   contact || null,
+      question:  message,
+      type:      'feedback',
+    });
+    document.getElementById('fb-form').style.display    = 'none';
+    document.getElementById('fb-success').style.display = 'block';
+  } catch (e) {
+    toast.error('Ошибка отправки. Попробуйте позже.');
+    submitBtn.textContent = 'Отправить';
+    submitBtn.disabled    = false;
+  }
+});
 </script>
 </body>
 </html>
@@ -5871,126 +5463,6 @@ init();
 </html>
 </file>
 
-<file path="frontend/review-detail.html">
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Отзыв — ROMANSTORE ГИД</title>
-  <link rel="stylesheet" href="css/reset.css" />
-  <link rel="stylesheet" href="css/variables.css" />
-  <link rel="stylesheet" href="css/main.css" />
-</head>
-<body>
-<div class="page-wrapper">
-  <div class="page-content">
-
-    <header class="header header--light">
-      <a href="javascript:history.back()" class="header__back">← Назад</a>
-      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
-    </header>
-
-    <div id="review-detail" style="min-height:60vh;"></div>
-
-    <div style="padding:0 25px 48px;text-align:center;">
-      <a href="specialists.html" class="btn btn--primary btn--full">Найти специалиста</a>
-    </div>
-
-  </div>
-</div>
-
-<footer class="footer">
-  <div class="footer__logo">ROMANSTORE — ГИД</div>
-  <div class="footer__links">
-    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
-    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
-  </div>
-  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
-</footer>
-
-<script type="module">
-import { api } from './js/core/Api.js';
-
-function render(r) {
-  const rating   = Math.round(r.rating || 5);
-  const stars    = '★'.repeat(rating) + '☆'.repeat(5 - rating);
-  const name     = r.author_name || '—';
-  const initials = name.charAt(0).toUpperCase();
-  const title    = r.title || '';
-  const date     = r.created_at
-    ? new Date(r.created_at).toLocaleDateString('ru', { day:'numeric', month:'long', year:'numeric' })
-    : '';
-  const docName  = r.doctor_name || null;
-  const docSpec  = r.doctor_spec || null;
-  const docId    = r.doctor_id_ref || r.doctor_id || null;
-
-  // Показываем full_text если заполнен, иначе text
-  const rawText = r.full_text || r.text || '';
-  const paragraphs = rawText.split(/\n\n+/).filter(Boolean);
-
-  document.title = (title || 'Отзыв') + ' — ROMANSTORE ГИД';
-
-  document.getElementById('review-detail').innerHTML = `
-    <div class="review-detail__card">
-      <div class="review-detail__top">
-        <div class="review-card__avatar review-card__avatar--lg">${initials}</div>
-        <div>
-          <div class="review-detail__author">${name}</div>
-          ${date ? `<div class="review-detail__date">${date}</div>` : ''}
-          <div class="review-detail__stars">${stars}</div>
-        </div>
-      </div>
-      ${title ? `<h1 class="review-detail__title">${title}</h1>` : ''}
-      <div class="review-detail__text">
-        ${paragraphs.map(p => `<p>${p}</p>`).join('')}
-      </div>
-      ${docName ? `
-        <div class="review-detail__doctor">
-          <div class="review-detail__doctor-label">Специалист</div>
-          <a href="${docId ? `doctor.html?id=${docId}` : 'specialists.html'}"
-             class="review-detail__doctor-card">
-            <div class="review-card__doctor-avatar"></div>
-            <div>
-              <div class="review-card__doctor-name">${docName}</div>
-              ${docSpec ? `<div class="review-card__doctor-spec">${docSpec}</div>` : ''}
-            </div>
-            <span class="review-detail__doctor-btn">Подробнее</span>
-          </a>
-        </div>
-      ` : ''}
-    </div>
-  `;
-}
-
-async function init() {
-  const id = parseInt(new URLSearchParams(location.search).get('id'));
-  const container = document.getElementById('review-detail');
-
-  if (!id) {
-    container.innerHTML = '<p style="text-align:center;color:#A89080;padding:60px 25px;">Отзыв не найден</p>';
-    return;
-  }
-
-  try {
-    const data = await api.get(`/reviews/${id}`);
-    if (data?.review) {
-      render(data.review);
-    } else {
-      container.innerHTML = '<p style="text-align:center;color:#A89080;padding:60px 25px;">Отзыв не найден</p>';
-    }
-  } catch (e) {
-    console.error('Ошибка загрузки отзыва:', e);
-    container.innerHTML = '<p style="text-align:center;color:#A89080;padding:60px 25px;">Не удалось загрузить отзыв</p>';
-  }
-}
-
-init();
-</script>
-</body>
-</html>
-</file>
-
 <file path="frontend/specialists.html">
 <!DOCTYPE html>
 <html lang="ru">
@@ -6397,141 +5869,638 @@ romanstore-gid/
 ```
 </file>
 
-<file path="backend/controllers/leadsController.js">
-import { query } from '../config/db.js';
-import { sendTelegramMessage, formatLeadMessage } from '../services/telegram.js';
+<file path="admin/js/adminApi.js">
+export class AdminApi {
+  constructor() { this.base = '/api'; }
 
-export const leadsController = {
+  get token() { return localStorage.getItem('adminToken'); }
 
-  // СОЗДАНИЕ ЗАЯВКИ
-  async create(req, res) {
-    try {
-      const {
-        firstName,
-        lastName,
-        contactMethod,
-        contact,
-        question,
-        doctorId,
-        doctorName,
-        type,
-        quizStage,
-        quizCategories
-      } = req.body;
-
-      if (!contact) {
-        return res.status(400).json({ error: 'Контакт обязателен' });
-      }
-
-      const { rows } = await query(
-        `INSERT INTO leads
-          (first_name, last_name, contact_method, contact,
-           question, doctor_id, doctor_name, type,
-           quiz_stage, quiz_categories)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-         RETURNING *`,
-        [
-          firstName || null,
-          lastName || null,
-          contactMethod || null,
-          contact,
-          question || null,
-          doctorId || null,
-          doctorName || null,
-          type || 'book',
-          quizStage || null,
-          quizCategories || null
-        ]
-      );
-
-      const lead = rows[0];
-
-      // Telegram (не блокирует ответ)
-      sendTelegramMessage(formatLeadMessage(lead)).catch(() => {});
-
-      res.json({ success: true, lead });
-    } catch (err) {
-      console.error('Ошибка create lead:', err);
-      res.status(500).json({ error: 'Ошибка сервера' });
-    }
-  },
-
-  // ПОЛУЧЕНИЕ ВСЕХ ЛИДОВ
-  async getAll(req, res) {
-    try {
-      const { status } = req.query;
-
-      let sql = `
-        SELECT l.*,
-               d.name as db_doctor_name
-        FROM leads l
-        LEFT JOIN doctors d ON l.doctor_id = d.id
-      `;
-
-      const params = [];
-
-      if (status) {
-        sql += ` WHERE l.status = $1`;
-        params.push(status);
-      }
-
-      sql += ` ORDER BY l.created_at DESC`;
-
-      const { rows } = await query(sql, params);
-
-      res.json({ leads: rows });
-    } catch (err) {
-      console.error('Ошибка getAll leads:', err);
-      res.status(500).json({ error: 'Ошибка сервера' });
-    }
-  },
-
-  // ОБНОВЛЕНИЕ СТАТУСА
-  async updateStatus(req, res) {
-    try {
-      const { status } = req.body;
-      const { id } = req.params;
-
-      const allowed = ['new', 'processed', 'closed'];
-
-      if (!allowed.includes(status)) {
-        return res.status(400).json({ error: 'Неверный статус' });
-      }
-
-      const { rows } = await query(
-        `UPDATE leads SET status = $2 WHERE id = $1 RETURNING *`,
-        [id, status]
-      );
-
-      if (!rows.length) {
-        return res.status(404).json({ error: 'Заявка не найдена' });
-      }
-
-      res.json({ success: true, lead: rows[0] });
-    } catch (err) {
-      console.error('Ошибка updateStatus:', err);
-      res.status(500).json({ error: 'Ошибка сервера' });
-    }
+  headers() {
+    return {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${this.token}`,
+    };
   }
-};
+
+  async req(method, path, body) {
+    const res = await fetch(this.base + path, {
+      method,
+      headers: this.headers(),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 401) {
+      localStorage.removeItem('adminToken');
+      location.href = '/admin-panel/';
+      return;
+    }
+    return res.json();
+  }
+
+  // Лиды
+  getLeads(status)        { return this.req('GET', `/admin/leads${status ? '?status=' + status : ''}`); }
+  updateLeadStatus(id, s) { return this.req('PATCH', `/admin/leads/${id}/status`, { status: s }); }
+
+  // Врачи
+  getDoctors()            { return this.req('GET', '/doctors?limit=200'); }
+  createDoctor(data)      { return this.req('POST', '/admin/doctors', data); }
+  updateDoctor(id, data)  { return this.req('PUT', `/admin/doctors/${id}`, data); }
+  deleteDoctor(id)        { return this.req('DELETE', `/admin/doctors/${id}`); }
+
+  // Статьи
+  getArticles()                { return this.req('GET', '/articles?limit=200'); }
+  getArticleDoctors(articleId) { return this.req('GET', `/admin/articles/${articleId}/doctors`); }
+  createArticle(data)          { return this.req('POST', '/admin/articles', data); }
+  updateArticle(id, data)      { return this.req('PUT', `/admin/articles/${id}`, data); }
+  deleteArticle(id)            { return this.req('DELETE', `/admin/articles/${id}`); }
+
+  // Отзывы
+  getReviews()                  { return this.req('GET', '/admin/reviews'); }
+  createReview(data)            { return this.req('POST', '/admin/reviews', data); }
+  updateReview(id, data)        { return this.req('PUT', `/admin/reviews/${id}`, data); }
+  toggleReviewVisibility(id)    { return this.req('PATCH', `/admin/reviews/${id}/visibility`, {}); }
+  deleteReview(id)              { return this.req('DELETE', `/admin/reviews/${id}`); }
+
+  // Магазин
+  getProducts()           { return this.req('GET', '/admin/products'); }
+  createProduct(data)     { return this.req('POST', '/admin/products', data); }
+  updateProduct(id, data) { return this.req('PUT', `/admin/products/${id}`, data); }
+  deleteProduct(id)       { return this.req('DELETE', `/admin/products/${id}`); }
+}
+
+export const adminApi = new AdminApi();
+
+export function guardAdmin() {
+  if (!localStorage.getItem('adminToken')) {
+    location.href = '/admin-panel/';
+    return false;
+  }
+  return true;
+}
+
+export function sidebarHTML(active) {
+  return `
+    <div class="sidebar__logo">ROMANSTORE — ГИД<br/>
+      <span style="font-size:10px;opacity:.6;font-weight:400;">Панель управления</span>
+    </div>
+    <nav class="sidebar__nav">
+      <a class="sidebar__link ${active === 'leads'    ? 'active' : ''}" href="leads.html">
+        <span class="sidebar__link-icon">📩</span> Заявки
+      </a>
+      <a class="sidebar__link ${active === 'doctors'  ? 'active' : ''}" href="doctors.html">
+        <span class="sidebar__link-icon">👩‍⚕️</span> Врачи
+      </a>
+      <a class="sidebar__link ${active === 'articles' ? 'active' : ''}" href="articles.html">
+        <span class="sidebar__link-icon">📄</span> Статьи
+      </a>
+      <a class="sidebar__link ${active === 'reviews'  ? 'active' : ''}" href="reviews.html">
+        <span class="sidebar__link-icon">⭐</span> Отзывы
+      </a>
+      <a class="sidebar__link ${active === 'products' ? 'active' : ''}" href="products.html">
+        <span class="sidebar__link-icon">🛍️</span> Магазин
+      </a>
+    </nav>
+    <div class="sidebar__logout"
+         onclick="localStorage.removeItem('adminToken');location.href='/admin-panel/'">
+      Выйти
+    </div>
+  `;
+}
 </file>
 
-<file path="backend/controllers/reviewsController.js">
+<file path="admin/articles.html">
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Статьи — Админка</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+<div class="admin-layout">
+  <div class="sidebar" id="sidebar"></div>
+  <div class="main-content">
+    <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div class="page-title">Статьи</div>
+        <div class="page-subtitle">Информационные и партнёрские материалы</div>
+      </div>
+      <button class="btn-primary" style="width:auto;" onclick="openAddModal()">+ Добавить статью</button>
+    </div>
+
+    <div style="background:#FDF8F3;border:1px solid #E8D5C0;border-radius:12px;padding:14px 18px;margin-bottom:20px;font-size:13px;color:#7A6050;line-height:1.6;">
+      <b>Логика приоритетности статей:</b><br>
+      ⭐ <b>Рекомендованная (Featured)</b> — появляется в лентах «Рекомендуем» и «Специально для вас».<br>
+      📄 <b>Обычная (Standard)</b> — видна только на странице «Все статьи».
+    </div>
+
+    <div class="table-card">
+      <div id="articles-count" style="font-size:13px;color:#A89080;margin-bottom:16px;"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>Заголовок</th><th>Тег</th>
+              <th>Партнёр</th><th>Врачи</th><th>Приоритет</th><th>Дата</th><th>Действия</th>
+            </tr>
+          </thead>
+          <tbody id="articles-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Модалка -->
+<div class="modal-overlay" id="article-modal">
+  <div class="modal" style="max-height:90vh;overflow-y:auto;max-width:640px;">
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <div class="modal-title" id="modal-title">Добавить статью</div>
+    <div id="modal-error" class="error-msg"></div>
+    <input type="hidden" id="a-id" />
+
+    <div class="form-group">
+      <label class="form-label">Заголовок *</label>
+      <input class="form-input" id="a-title" placeholder="Заголовок статьи" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Подзаголовок</label>
+      <input class="form-input" id="a-subtitle" />
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="form-group">
+        <label class="form-label">Тег</label>
+        <select class="form-input" id="a-tag">
+          <option value="Планирование">Планирование</option>
+          <option value="Беременность">Беременность</option>
+          <option value="Материнство">Материнство</option>
+          <option value="Питание">Питание</option>
+          <option value="Психология">Психология</option>
+          <option value="Здоровье">Здоровье</option>
+          <option value="Восстановление">Восстановление</option>
+          <option value="ГВ">Грудное вскармливание</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Приоритет</label>
+        <select class="form-input" id="a-featured">
+          <option value="true">⭐ Рекомендованная (Featured)</option>
+          <option value="false" selected>📄 Обычная (Standard)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Партнёр / бренд</label>
+        <input class="form-input" id="a-partner" placeholder="Мать и Дитя" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Логотип партнёра (URL)</label>
+        <input class="form-input" id="a-logo" placeholder="https://..." />
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Фото статьи (URL)</label>
+        <input class="form-input" id="a-image" placeholder="https://..." />
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Краткое описание (для карточки)</label>
+      <textarea class="form-input" id="a-excerpt" rows="2" placeholder="Краткое описание..."></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Полный текст статьи (HTML)</label>
+      <textarea class="form-input" id="a-content" rows="8" placeholder="<p>Текст статьи...</p>"></textarea>
+    </div>
+
+    <!-- Привязка врачей -->
+    <div class="form-group">
+      <label class="form-label">
+        Рекомендованные врачи
+        <span style="font-size:11px;color:#A89080;display:block;font-weight:400;">
+          Выберите врачей которые появятся внизу статьи. Зажми Ctrl (или Cmd) чтобы выбрать нескольких.
+        </span>
+      </label>
+      <select class="form-input" id="a-doctors" multiple
+              style="height:140px;padding:8px;">
+        <!-- заполняется JS -->
+      </select>
+      <div style="font-size:11px;color:#A89080;margin-top:4px;">
+        Чтобы снять выбор — кликни ещё раз с зажатым Ctrl/Cmd
+      </div>
+    </div>
+
+    <button class="btn-primary" style="margin-top:16px;" onclick="saveArticle()">Сохранить</button>
+  </div>
+</div>
+
+<script type="module">
+import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
+if (!guardAdmin()) throw new Error('not auth');
+document.getElementById('sidebar').innerHTML = sidebarHTML('articles');
+
+let allDoctors = [];
+
+async function load() {
+  const [aData, dData] = await Promise.all([adminApi.getArticles(), adminApi.getDoctors()]);
+
+  allDoctors = dData?.doctors || [];
+
+  // Заполняем список врачей в select
+  const sel = document.getElementById('a-doctors');
+  sel.innerHTML = allDoctors.map(d =>
+    `<option value="${d.id}">${d.name} — ${d.specialization}</option>`
+  ).join('');
+
+  const articles = aData?.articles || [];
+  const featured = articles.filter(a => a.is_featured).length;
+  document.getElementById('articles-count').textContent =
+    `Всего: ${articles.length} (⭐ Featured: ${featured}, 📄 Standard: ${articles.length - featured})`;
+
+  const tbody = document.getElementById('articles-tbody');
+  if (!articles.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#A89080;padding:32px;">Статей пока нет</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = articles.map(a => `
+    <tr>
+      <td>${a.id}</td>
+      <td style="max-width:220px;">
+        ${a.image_url ? `<img src="${a.image_url}" style="width:32px;height:32px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px;">` : ''}
+        <b>${a.title}</b>
+      </td>
+      <td><span class="badge badge-standard">${a.tag || '—'}</span></td>
+      <td>${a.partner_name || '<span style="opacity:.4">—</span>'}</td>
+      <td style="font-size:12px;color:#A89080;">${a.doctor_count > 0 ? `👩‍⚕️ ${a.doctor_count}` : '—'}</td>
+      <td>
+        <span class="badge ${a.is_featured ? 'badge-featured' : 'badge-standard'}">
+          ${a.is_featured ? '⭐ Featured' : '📄 Standard'}
+        </span>
+      </td>
+      <td>${new Date(a.published_at || a.created_at).toLocaleDateString('ru')}</td>
+      <td style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(a).replace(/'/g,"&#39;")})'>Ред.</button>
+        <button class="btn-delete" onclick="deleteArticle(${a.id})">Удалить</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function clearForm() {
+  ['a-title','a-subtitle','a-partner','a-logo','a-image','a-excerpt','a-content'].forEach(
+    id => document.getElementById(id).value = ''
+  );
+  document.getElementById('a-tag').value      = 'Планирование';
+  document.getElementById('a-featured').value = 'false';
+  document.getElementById('a-id').value       = '';
+  // Снимаем все выборы в multiple select
+  Array.from(document.getElementById('a-doctors').options).forEach(o => o.selected = false);
+  document.getElementById('modal-error').textContent = '';
+}
+
+window.openAddModal = () => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Добавить статью';
+  document.getElementById('article-modal').classList.add('active');
+};
+
+window.openEditModal = async (a) => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Редактировать статью';
+  document.getElementById('a-id').value      = a.id;
+  document.getElementById('a-title').value   = a.title || '';
+  document.getElementById('a-subtitle').value = a.subtitle || '';
+  document.getElementById('a-tag').value     = a.tag || 'Планирование';
+  document.getElementById('a-featured').value = a.is_featured ? 'true' : 'false';
+  document.getElementById('a-partner').value = a.partner_name || '';
+  document.getElementById('a-logo').value    = a.partner_logo_url || '';
+  document.getElementById('a-image').value   = a.image_url || '';
+  document.getElementById('a-excerpt').value = a.excerpt || '';
+  document.getElementById('a-content').value = a.content || '';
+
+  // Загружаем текущих привязанных врачей
+  try {
+    const data = await adminApi.getArticleDoctors(a.id);
+    const linkedIds = new Set((data?.doctors || []).map(d => d.id));
+    Array.from(document.getElementById('a-doctors').options).forEach(o => {
+      o.selected = linkedIds.has(parseInt(o.value));
+    });
+  } catch (e) { /* не критично */ }
+
+  document.getElementById('article-modal').classList.add('active');
+};
+
+window.closeModal = () => {
+  document.getElementById('article-modal').classList.remove('active');
+};
+
+window.saveArticle = async () => {
+  const title = document.getElementById('a-title').value.trim();
+  if (!title) {
+    document.getElementById('modal-error').textContent = 'Заголовок обязателен';
+    return;
+  }
+
+  const selectedDoctorIds = Array.from(document.getElementById('a-doctors').selectedOptions)
+    .map(o => parseInt(o.value));
+
+  const payload = {
+    title,
+    subtitle:         document.getElementById('a-subtitle').value.trim() || null,
+    tag:              document.getElementById('a-tag').value,
+    is_featured:      document.getElementById('a-featured').value === 'true',
+    partner_name:     document.getElementById('a-partner').value.trim() || null,
+    partner_logo_url: document.getElementById('a-logo').value.trim() || null,
+    image_url:        document.getElementById('a-image').value.trim() || null,
+    excerpt:          document.getElementById('a-excerpt').value.trim() || null,
+    content:          document.getElementById('a-content').value.trim() || null,
+    doctor_ids:       selectedDoctorIds,
+  };
+
+  const editId = document.getElementById('a-id').value;
+  const res = editId
+    ? await adminApi.updateArticle(editId, payload)
+    : await adminApi.createArticle(payload);
+
+  if (res?.article) { closeModal(); load(); }
+  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка';
+};
+
+window.deleteArticle = async (id) => {
+  if (!confirm('Скрыть статью?')) return;
+  await adminApi.deleteArticle(id);
+  load();
+};
+
+load();
+</script>
+</body>
+</html>
+</file>
+
+<file path="admin/reviews.html">
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Отзывы — Админка</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+<div class="admin-layout">
+  <div class="sidebar" id="sidebar"></div>
+  <div class="main-content">
+    <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div class="page-title">Отзывы</div>
+        <div class="page-subtitle">Управление отзывами на главной странице</div>
+      </div>
+      <button class="btn-primary" style="width:auto;" onclick="openAddModal()">+ Добавить отзыв</button>
+    </div>
+
+    <div class="table-card">
+      <div id="reviews-count" style="font-size:13px;color:#A89080;margin-bottom:16px;"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Автор</th>
+              <th>Рейтинг</th>
+              <th>Заголовок</th>
+              <th>Врач</th>
+              <th>Видимость</th>
+              <th>Дата</th>
+              <th>Действия</th>
+            </tr>
+          </thead>
+          <tbody id="reviews-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Модалка добавления/редактирования -->
+<div class="modal-overlay" id="review-modal">
+  <div class="modal" style="max-width:600px;">
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <div class="modal-title" id="modal-title">Добавить отзыв</div>
+    <div id="modal-error" class="error-msg"></div>
+    <input type="hidden" id="r-id" />
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="form-group">
+        <label class="form-label">Имя автора *</label>
+        <input class="form-input" id="r-author" placeholder="Алина Г." />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Рейтинг</label>
+        <select class="form-input" id="r-rating">
+          <option value="5">⭐⭐⭐⭐⭐ (5)</option>
+          <option value="4">⭐⭐⭐⭐ (4)</option>
+          <option value="3">⭐⭐⭐ (3)</option>
+        </select>
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Заголовок</label>
+        <input class="form-input" id="r-title" placeholder="Наблюдение у гинеколога" />
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Краткий текст * <span style="font-weight:400;color:#A89080;">(показывается в карточке на главной)</span></label>
+        <textarea class="form-input" id="r-text" rows="3" placeholder="Короткий отзыв для карточки..."></textarea>
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Развёрнутый текст <span style="font-weight:400;color:#A89080;">(показывается на странице отзыва — можно писать абзацами через пустую строку)</span></label>
+        <textarea class="form-input" id="r-full-text" rows="10" placeholder="Первый абзац...
+
+Второй абзац...
+
+Третий абзац..."></textarea>
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Прикрепить к врачу (необязательно)</label>
+        <select class="form-input" id="r-doctor">
+          <option value="">— без привязки —</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Показывать на сайте</label>
+        <select class="form-input" id="r-visible">
+          <option value="true">Да (видим)</option>
+          <option value="false">Нет (скрыт)</option>
+        </select>
+      </div>
+    </div>
+
+    <button class="btn-primary" style="margin-top:16px;" onclick="saveReview()">Сохранить</button>
+  </div>
+</div>
+
+<script type="module">
+import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
+if (!guardAdmin()) throw new Error('not auth');
+document.getElementById('sidebar').innerHTML = sidebarHTML('reviews');
+
+let allDoctors = [];
+
+async function load() {
+  const [rData, dData] = await Promise.all([adminApi.getReviews(), adminApi.getDoctors()]);
+  allDoctors = dData?.doctors || dData?.featured?.concat(dData?.standard || []) || [];
+
+  // Заполняем select врачей (очищаем сначала кроме первого пустого)
+  const sel = document.getElementById('r-doctor');
+  while (sel.options.length > 1) sel.remove(1);
+  allDoctors.forEach(d => {
+    const o = document.createElement('option');
+    o.value = d.id;
+    o.textContent = d.name + ' — ' + d.specialization;
+    sel.appendChild(o);
+  });
+
+  const reviews = rData?.reviews || [];
+  document.getElementById('reviews-count').textContent = `Всего: ${reviews.length}`;
+
+  const tbody = document.getElementById('reviews-tbody');
+  if (!reviews.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#A89080;padding:32px;">Отзывов пока нет</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = reviews.map(r => `
+    <tr>
+      <td>${r.id}</td>
+      <td><b>${r.author_name}</b></td>
+      <td>${'⭐'.repeat(Math.round(r.rating || 5))}</td>
+      <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+        ${r.title || '<span style="opacity:.4">—</span>'}
+      </td>
+      <td>${r.doctor_name || '<span style="opacity:.4">без врача</span>'}</td>
+      <td>
+        <span class="badge ${r.is_visible ? 'badge-featured' : 'badge-standard'}"
+              style="cursor:pointer;" onclick="toggleVisibility(${r.id}, this)">
+          ${r.is_visible ? 'Виден' : 'Скрыт'}
+        </span>
+      </td>
+      <td>${new Date(r.created_at).toLocaleDateString('ru')}</td>
+      <td style="display:flex;gap:6px;">
+        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(r).replace(/'/g, "&#39;")})'>Ред.</button>
+        <button class="btn-delete" onclick="deleteReview(${r.id})">Удалить</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function clearForm() {
+  document.getElementById('r-id').value        = '';
+  document.getElementById('r-author').value    = '';
+  document.getElementById('r-title').value     = '';
+  document.getElementById('r-text').value      = '';
+  document.getElementById('r-full-text').value = '';
+  document.getElementById('r-rating').value    = '5';
+  document.getElementById('r-visible').value   = 'true';
+  document.getElementById('r-doctor').value    = '';
+  document.getElementById('modal-error').textContent = '';
+}
+
+window.openAddModal = () => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Добавить отзыв';
+  document.getElementById('review-modal').classList.add('active');
+};
+
+window.openEditModal = (r) => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Редактировать отзыв';
+  document.getElementById('r-id').value        = r.id;
+  document.getElementById('r-author').value    = r.author_name || '';
+  document.getElementById('r-title').value     = r.title || '';
+  document.getElementById('r-text').value      = r.text || '';
+  document.getElementById('r-full-text').value = r.full_text || '';
+  document.getElementById('r-rating').value    = String(Math.round(r.rating || 5));
+  document.getElementById('r-visible').value   = String(r.is_visible !== false);
+  document.getElementById('r-doctor').value    = r.doctor_id || '';
+  document.getElementById('review-modal').classList.add('active');
+};
+
+window.closeModal = () => {
+  document.getElementById('review-modal').classList.remove('active');
+};
+
+window.saveReview = async () => {
+  const author_name = document.getElementById('r-author').value.trim();
+  const text        = document.getElementById('r-text').value.trim();
+  if (!author_name || !text) {
+    document.getElementById('modal-error').textContent = 'Имя и краткий текст обязательны';
+    return;
+  }
+  const payload = {
+    author_name,
+    rating:    parseFloat(document.getElementById('r-rating').value),
+    title:     document.getElementById('r-title').value.trim() || null,
+    text,
+    full_text: document.getElementById('r-full-text').value.trim() || null,
+    doctor_id: document.getElementById('r-doctor').value || null,
+    is_visible: document.getElementById('r-visible').value === 'true',
+  };
+
+  const editId = document.getElementById('r-id').value;
+  const res = editId
+    ? await adminApi.updateReview(editId, payload)
+    : await adminApi.createReview(payload);
+
+  if (res?.review) { closeModal(); load(); }
+  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка сохранения';
+};
+
+window.toggleVisibility = async (id, el) => {
+  const res = await adminApi.toggleReviewVisibility(id);
+  if (res?.review) {
+    el.textContent = res.review.is_visible ? 'Виден' : 'Скрыт';
+    el.className   = `badge ${res.review.is_visible ? 'badge-featured' : 'badge-standard'}`;
+  }
+};
+
+window.deleteReview = async (id) => {
+  if (!confirm('Удалить отзыв?')) return;
+  await adminApi.deleteReview(id);
+  load();
+};
+
+load();
+</script>
+</body>
+</html>
+</file>
+
+<file path="backend/controllers/articlesController.js">
 import { query } from '../config/db.js';
 
-export const reviewsController = {
+export const articlesController = {
 
-  async getPublic(req, res) {
+  async getAll(req, res) {
     try {
-      const { rows } = await query(
-        `SELECT r.*, d.name AS doctor_name, d.specialization AS doctor_spec
-         FROM reviews r
-         LEFT JOIN doctors d ON d.id = r.doctor_id
-         WHERE r.is_visible = TRUE
-         ORDER BY r.created_at DESC
-         LIMIT 20`
-      );
-      res.json({ reviews: rows });
+      const { limit = 50, tag, featured } = req.query;
+      let sql = `
+        SELECT a.*,
+               COUNT(ad.doctor_id) AS doctor_count
+        FROM articles a
+        LEFT JOIN article_doctors ad ON a.id = ad.article_id
+        WHERE a.is_active = TRUE
+      `;
+      const params = [];
+
+      if (tag)             { params.push(tag); sql += ` AND a.tag = $${params.length}`; }
+      if (featured === 'true') { sql += ` AND a.is_featured = TRUE`; }
+
+      sql += ` GROUP BY a.id ORDER BY a.is_featured DESC, a.published_at DESC LIMIT $${params.length + 1}`;
+      params.push(limit);
+
+      const { rows } = await query(sql, params);
+      const featuredArticles = rows.filter(a => a.is_featured);
+      const standardArticles = rows.filter(a => !a.is_featured);
+      res.json({ articles: rows, featured: featuredArticles, standard: standardArticles });
     } catch (err) {
       console.error(err);
       res.status(500).json({ error: 'Ошибка сервера' });
@@ -6541,29 +6510,34 @@ export const reviewsController = {
   async getById(req, res) {
     try {
       const { rows } = await query(
-        `SELECT r.*, d.name AS doctor_name, d.specialization AS doctor_spec, d.id AS doctor_id_ref
-         FROM reviews r
-         LEFT JOIN doctors d ON d.id = r.doctor_id
-         WHERE r.id = $1 AND r.is_visible = TRUE`,
+        'SELECT * FROM articles WHERE id = $1 AND is_active = TRUE',
         [req.params.id]
       );
-      if (!rows.length) return res.status(404).json({ error: 'Отзыв не найден' });
-      res.json({ review: rows[0] });
+      if (!rows.length) return res.status(404).json({ error: 'Статья не найдена' });
+      const article = rows[0];
+
+      const { rows: doctors } = await query(
+        `SELECT d.* FROM doctors d
+         JOIN article_doctors ad ON d.id = ad.doctor_id
+         WHERE ad.article_id = $1 AND d.is_active = TRUE`,
+        [article.id]
+      );
+      res.json({ article: { ...article, doctors } });
     } catch (err) {
       console.error(err);
       res.status(500).json({ error: 'Ошибка сервера' });
     }
   },
 
-  async getAll(req, res) {
+  async getDoctors(req, res) {
     try {
       const { rows } = await query(
-        `SELECT r.*, d.name AS doctor_name
-         FROM reviews r
-         LEFT JOIN doctors d ON d.id = r.doctor_id
-         ORDER BY r.created_at DESC`
+        `SELECT d.* FROM doctors d
+         JOIN article_doctors ad ON d.id = ad.doctor_id
+         WHERE ad.article_id = $1`,
+        [req.params.id]
       );
-      res.json({ reviews: rows });
+      res.json({ doctors: rows });
     } catch (err) {
       console.error(err);
       res.status(500).json({ error: 'Ошибка сервера' });
@@ -6572,82 +6546,257 @@ export const reviewsController = {
 
   async create(req, res) {
     try {
-      const { doctor_id, author_name, rating, title, text, full_text, is_visible } = req.body;
-      if (!author_name || !text) return res.status(400).json({ error: 'Имя и текст обязательны' });
+      const {
+        title, subtitle, tag, excerpt, content, image_url,
+        partner_name, partner_logo_url, is_featured, doctor_ids,
+      } = req.body;
+      if (!title) return res.status(400).json({ error: 'Заголовок обязателен' });
+
       const { rows } = await query(
-        `INSERT INTO reviews (doctor_id, author_name, rating, title, text, full_text, is_visible)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-        [doctor_id || null, author_name, rating || 5.0, title || null, text, full_text || null, is_visible !== false]
+        `INSERT INTO articles
+           (title, subtitle, tag, excerpt, content, image_url, partner_name, partner_logo_url, is_featured)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [title, subtitle || null, tag || null, excerpt || null, content || null,
+         image_url || null, partner_name || null, partner_logo_url || null,
+         is_featured === true || is_featured === 'true']
       );
-      res.json({ review: rows[0] });
+      const article = rows[0];
+
+      if (Array.isArray(doctor_ids) && doctor_ids.length) {
+        await _setArticleDoctors(article.id, doctor_ids);
+      }
+
+      res.json({ article });
     } catch (err) {
       console.error(err);
-      res.status(500).json({ error: 'Ошибка создания отзыва' });
+      res.status(500).json({ error: 'Ошибка создания статьи' });
     }
   },
 
   async update(req, res) {
     try {
-      const { author_name, rating, title, text, full_text, is_visible, doctor_id } = req.body;
-      if (!author_name || !text) return res.status(400).json({ error: 'Имя и текст обязательны' });
+      const {
+        title, subtitle, tag, excerpt, content, image_url,
+        partner_name, partner_logo_url, is_featured, doctor_ids,
+      } = req.body;
+
       const { rows } = await query(
-        `UPDATE reviews
-         SET author_name=$2, rating=$3, title=$4, text=$5, full_text=$6, is_visible=$7, doctor_id=$8
+        `UPDATE articles
+         SET title=$2, subtitle=$3, tag=$4, excerpt=$5, content=$6,
+             image_url=$7, partner_name=$8, partner_logo_url=$9, is_featured=$10
          WHERE id=$1 RETURNING *`,
-        [req.params.id, author_name, rating || 5.0, title || null, text, full_text || null, is_visible !== false, doctor_id || null]
+        [req.params.id, title, subtitle, tag, excerpt, content,
+         image_url, partner_name, partner_logo_url,
+         is_featured === true || is_featured === 'true']
       );
-      if (!rows.length) return res.status(404).json({ error: 'Отзыв не найден' });
-      res.json({ review: rows[0] });
+      if (!rows.length) return res.status(404).json({ error: 'Статья не найдена' });
+
+      if (Array.isArray(doctor_ids)) {
+        await _setArticleDoctors(req.params.id, doctor_ids);
+      }
+
+      res.json({ article: rows[0] });
     } catch (err) {
       console.error(err);
-      res.status(500).json({ error: 'Ошибка обновления' });
-    }
-  },
-
-  async toggleVisibility(req, res) {
-    try {
-      const { rows } = await query(
-        `UPDATE reviews SET is_visible = NOT is_visible WHERE id = $1 RETURNING *`,
-        [req.params.id]
-      );
-      res.json({ review: rows[0] });
-    } catch (err) {
       res.status(500).json({ error: 'Ошибка обновления' });
     }
   },
 
   async remove(req, res) {
     try {
-      await query('DELETE FROM reviews WHERE id = $1', [req.params.id]);
+      await query('UPDATE articles SET is_active = FALSE WHERE id = $1', [req.params.id]);
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: 'Ошибка удаления' });
     }
   },
 };
+
+async function _setArticleDoctors(articleId, doctorIds) {
+  await query('DELETE FROM article_doctors WHERE article_id = $1', [articleId]);
+  if (!doctorIds.length) return;
+  const values = doctorIds.map((_, i) => `($1, $${i + 2})`).join(', ');
+  await query(
+    `INSERT INTO article_doctors (article_id, doctor_id) VALUES ${values}`,
+    [articleId, ...doctorIds]
+  );
+}
+</file>
+
+<file path="backend/controllers/leadsController.js">
+import { query } from '../config/db.js';
+import { sendTelegramMessage, formatLeadMessage } from '../services/telegram.js';
+
+export const leadsController = {
+
+  async create(req, res) {
+    try {
+      const {
+        firstName, lastName, contactMethod, contact,
+        question, doctorId, doctorName, type,
+        quizStage, quizCategories,
+      } = req.body;
+
+      const { rows } = await query(
+        `INSERT INTO leads
+          (first_name, last_name, contact_method, contact,
+           question, doctor_id, doctor_name, type,
+           quiz_stage, quiz_categories)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         RETURNING *`,
+        [
+          firstName?.trim()   || null,
+          lastName?.trim()    || null,
+          contactMethod       || null,
+          contact.trim(),
+          question?.trim()    || null,
+          doctorId            || null,
+          doctorName?.trim()  || null,
+          type                || 'book',
+          quizStage           || null,
+          quizCategories      || null,
+        ]
+      );
+
+      const lead = rows[0];
+      sendTelegramMessage(formatLeadMessage(lead)).catch(console.error);
+      res.json({ success: true, lead });
+    } catch (err) {
+      console.error('Ошибка create lead:', err);
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+
+  async getAll(req, res) {
+    try {
+      const { status } = req.query;
+      let sql = `
+        SELECT l.*, d.name as db_doctor_name
+        FROM leads l
+        LEFT JOIN doctors d ON l.doctor_id = d.id
+      `;
+      const params = [];
+      if (status) { params.push(status); sql += ` WHERE l.status = $1`; }
+      sql += ` ORDER BY l.created_at DESC`;
+
+      const { rows } = await query(sql, params);
+      res.json({ leads: rows });
+    } catch (err) {
+      console.error('Ошибка getAll leads:', err);
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+
+  async updateStatus(req, res) {
+    try {
+      const { status } = req.body;
+      const { id }     = req.params;
+
+      const { rows } = await query(
+        `UPDATE leads SET status = $2 WHERE id = $1 RETURNING *`,
+        [id, status]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Заявка не найдена' });
+      res.json({ success: true, lead: rows[0] });
+    } catch (err) {
+      console.error('Ошибка updateStatus:', err);
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+};
+</file>
+
+<file path="backend/routes/index.js">
+import { Router } from 'express';
+import { doctorsController }  from '../controllers/doctorsController.js';
+import { articlesController } from '../controllers/articlesController.js';
+import { leadsController }    from '../controllers/leadsController.js';
+import { quizController }     from '../controllers/quizController.js';
+import { adminController }    from '../controllers/adminController.js';
+import { reviewsController }  from '../controllers/reviewsController.js';
+import { productsController } from '../controllers/productsController.js';
+import { adminAuth }          from '../middleware/adminAuth.js';
+import {
+  validateLead,
+  validateLeadStatus,
+  validateDoctor,
+  validateArticle,
+  validateReview,
+} from '../middleware/validate.js';
+
+const router = Router();
+
+// ── Public ────────────────────────────────────────────────────────
+router.get('/doctors',           doctorsController.getAll);
+router.get('/doctors/:id',       doctorsController.getById);
+
+router.get('/articles',          articlesController.getAll);
+router.get('/articles/:id',      articlesController.getById);
+
+router.get('/reviews',           reviewsController.getPublic);
+router.get('/reviews/:id',       reviewsController.getById);
+
+router.get('/products',          productsController.getAll);
+
+router.post('/leads',            validateLead, leadsController.create);
+router.post('/quiz/match',       quizController.match);
+
+// ── Admin auth ────────────────────────────────────────────────────
+router.post('/admin/login',      adminController.login);
+
+// ── Admin: Лиды ──────────────────────────────────────────────────
+router.get('/admin/leads',                    adminAuth, leadsController.getAll);
+router.patch('/admin/leads/:id/status',       adminAuth, validateLeadStatus, leadsController.updateStatus);
+
+// ── Admin: Врачи ─────────────────────────────────────────────────
+router.post('/admin/doctors',                 adminAuth, validateDoctor, doctorsController.create);
+router.put('/admin/doctors/:id',              adminAuth, validateDoctor, doctorsController.update);
+router.delete('/admin/doctors/:id',           adminAuth, doctorsController.remove);
+
+// ── Admin: Статьи ────────────────────────────────────────────────
+router.get('/admin/articles/:id/doctors',     adminAuth, articlesController.getDoctors);
+router.post('/admin/articles',                adminAuth, validateArticle, articlesController.create);
+router.put('/admin/articles/:id',             adminAuth, validateArticle, articlesController.update);
+router.delete('/admin/articles/:id',          adminAuth, articlesController.remove);
+
+// ── Admin: Отзывы ────────────────────────────────────────────────
+router.get('/admin/reviews',                  adminAuth, reviewsController.getAll);
+router.post('/admin/reviews',                 adminAuth, validateReview, reviewsController.create);
+router.put('/admin/reviews/:id',              adminAuth, validateReview, reviewsController.update);
+router.patch('/admin/reviews/:id/visibility', adminAuth, reviewsController.toggleVisibility);
+router.delete('/admin/reviews/:id',           adminAuth, reviewsController.remove);
+
+// ── Admin: Товары ────────────────────────────────────────────────
+router.get('/admin/products',                 adminAuth, productsController.getAll);
+router.post('/admin/products',                adminAuth, productsController.create);
+router.put('/admin/products/:id',             adminAuth, productsController.update);
+router.delete('/admin/products/:id',          adminAuth, productsController.remove);
+
+export default router;
 </file>
 
 <file path="frontend/js/components/Modal.js">
 import { Component } from '../core/Component.js';
 import { api } from '../core/Api.js';
+import { toast } from './Toast.js';
+import { LEAD_TYPES, TIMEOUTS } from '../core/constants.js';
 
-/**
- * Modal — форма заявки (лида)
- * Открывается при нажатии "Записаться на приём" или "Задать вопрос"
- */
 export class Modal extends Component {
   constructor() {
-    // Создаём оверлей динамически
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.innerHTML = Modal._template();
     document.body.appendChild(overlay);
 
     super(overlay);
-    this._form = this.el.querySelector('#lead-form');
-    this._success = this.el.querySelector('.modal__success');
+    this._form       = this.el.querySelector('#lead-form');
+    this._success    = this.el.querySelector('.modal__success');
+    this._submitBtn  = this.el.querySelector('#modal-submit-btn');
     this._doctorName = '';
-    this._mode = 'book'; // 'book' | 'question'
+    this._doctorId   = null;
+    this._mode       = LEAD_TYPES.BOOK;
+    this._quizStage      = null;
+    this._quizCategories = null;
 
     this._bindEvents();
   }
@@ -6659,22 +6808,22 @@ export class Modal extends Component {
 
         <div class="modal__form-content">
           <h2 class="modal__title">Записаться на приём</h2>
-          <p class="modal__sub">
-            Мы свяжемся с вами в течение 48 часов и организуем всё
-          </p>
+          <p class="modal__sub">Мы свяжемся с вами в течение 48 часов и организуем всё</p>
 
           <form id="lead-form" novalidate>
             <div class="form-group">
               <label class="form-label">Имя *</label>
-              <input class="form-input" name="firstName" type="text" placeholder="Ваше имя" required />
+              <input class="form-input" name="firstName" type="text"
+                     placeholder="Ваше имя" autocomplete="given-name" />
             </div>
             <div class="form-group">
               <label class="form-label">Фамилия</label>
-              <input class="form-input" name="lastName" type="text" placeholder="Ваша фамилия" />
+              <input class="form-input" name="lastName" type="text"
+                     placeholder="Ваша фамилия" autocomplete="family-name" />
             </div>
             <div class="form-group">
               <label class="form-label">Как с вами связаться? *</label>
-              <select class="form-select" name="contactMethod" required>
+              <select class="form-select" name="contactMethod">
                 <option value="">Выберите способ</option>
                 <option value="phone">Телефон</option>
                 <option value="telegram">Telegram</option>
@@ -6683,24 +6832,29 @@ export class Modal extends Component {
             </div>
             <div class="form-group">
               <label class="form-label">Контакт *</label>
-              <input class="form-input" name="contact" type="text" placeholder="+7 999 000 00 00 или @username" required />
+              <input class="form-input" name="contact" type="text"
+                     placeholder="+7 999 000 00 00 или @username" />
             </div>
             <div class="form-group" id="question-group" style="display:none">
               <label class="form-label">Ваш вопрос</label>
-              <textarea class="form-input" name="question" rows="3" placeholder="Напишите ваш вопрос..."></textarea>
+              <textarea class="form-input" name="question" rows="3"
+                        placeholder="Напишите ваш вопрос..." maxlength="500"></textarea>
             </div>
             <div class="form-checkbox">
-              <input type="checkbox" id="consent" name="consent" required />
+              <input type="checkbox" id="consent" name="consent" />
               <label for="consent">
                 Я согласна на обработку персональных данных в соответствии с
                 <a href="privacy.html">Политикой конфиденциальности</a>
               </label>
             </div>
-            <button type="submit" class="btn btn--primary btn--full">Отправить заявку</button>
+            <button type="submit" id="modal-submit-btn"
+                    class="btn btn--primary btn--full" disabled>
+              Отправить заявку
+            </button>
           </form>
         </div>
 
-        <div class="modal__success">
+        <div class="modal__success" style="display:none">
           <div class="modal__success-icon">🌸</div>
           <h3 class="modal__success-title">Заявка отправлена!</h3>
           <p class="modal__success-text">
@@ -6718,40 +6872,45 @@ export class Modal extends Component {
       if (e.target === this.el) this.close();
     });
 
-    // Отправка формы
+    // Галочка разблокирует кнопку
+    this._form.querySelector('#consent').addEventListener('change', (e) => {
+      this._submitBtn.disabled = !e.target.checked;
+    });
+
+    // Отправка
     this._form.addEventListener('submit', async (e) => {
       e.preventDefault();
       await this._handleSubmit();
     });
   }
 
-  open(doctorId, doctorName, mode = 'book') {
-    this._doctorName = doctorName || '';
-    this._mode = mode;
+  open(doctorId = null, doctorName = '', mode = LEAD_TYPES.BOOK, quizStage = null, quizCategories = null) {
+    this._doctorId       = doctorId;
+    this._doctorName     = doctorName;
+    this._mode           = mode;
+    this._quizStage      = quizStage;
+    this._quizCategories = quizCategories;
 
-    const title = this.el.querySelector('.modal__title');
-    const sub = this.el.querySelector('.modal__sub');
+    const title         = this.el.querySelector('.modal__title');
+    const sub           = this.el.querySelector('.modal__sub');
     const questionGroup = this.el.querySelector('#question-group');
 
-    if (mode === 'question') {
+    if (mode === LEAD_TYPES.QUESTION) {
       title.textContent = 'Задать вопрос';
-      sub.textContent = `Задайте вопрос специалисту — мы передадим и свяжемся с вами`;
+      sub.textContent   = 'Задайте вопрос специалисту — мы передадим и свяжемся с вами';
       questionGroup.style.display = 'block';
     } else {
-      title.textContent = doctorName
-        ? `Записаться к ${doctorName}`
-        : 'Записаться на приём';
-      sub.textContent = 'Мы свяжемся с вами в течение 48 часов и организуем всё';
+      title.textContent = doctorName ? `Записаться к ${doctorName}` : 'Записаться на приём';
+      sub.textContent   = 'Мы свяжемся с вами в течение 48 часов и организуем всё';
       questionGroup.style.display = 'none';
     }
 
-    // Сохраняем doctor id в форме
-    this._form.dataset.doctorId = doctorId || '';
-    this._form.dataset.doctorName = doctorName || '';
-
+    // Сброс формы
+    this._form.reset();
+    this._submitBtn.disabled    = true;
+    this._submitBtn.textContent = 'Отправить заявку';
     this._success.style.display = 'none';
     this.el.querySelector('.modal__form-content').style.display = 'block';
-    this._form.reset();
 
     this.el.classList.add('open');
     document.body.style.overflow = 'hidden';
@@ -6762,49 +6921,60 @@ export class Modal extends Component {
     document.body.style.overflow = '';
   }
 
+  _validate(data) {
+    if (!data.firstName?.trim()) {
+      toast.error('Укажите ваше имя');
+      return false;
+    }
+    if (!data.contactMethod) {
+      toast.error('Выберите способ связи');
+      return false;
+    }
+    if (!data.contact?.trim()) {
+      toast.error('Укажите контакт для связи');
+      return false;
+    }
+    if (!data.consent) {
+      toast.warn('Необходимо согласие с политикой конфиденциальности');
+      return false;
+    }
+    return true;
+  }
+
   async _handleSubmit() {
-    const formData = new FormData(this._form);
-    const data = Object.fromEntries(formData);
+    const data = Object.fromEntries(new FormData(this._form));
 
-    // if (!data.firstName || !data.contactMethod || !data.contact || !data.consent) {
-    //   alert('Пожалуйста, заполните обязательные поля');
-    //   return;
-    // }
-    if (!data.firstName) { alert('Укажите ваше имя'); return; }
-    if (!data.contactMethod) { alert('Выберите способ связи'); return; }
-    if (!data.contact) { alert('Укажите контакт'); return; }
-    if (!data.consent) { alert('Необходимо согласие с политикой конфиденциальности'); return; }
+    if (!this._validate(data)) return;
 
-
-    const submitBtn = this._form.querySelector('[type=submit]');
-    submitBtn.textContent = 'Отправляем...';
-    submitBtn.disabled = true;
+    this._submitBtn.textContent = 'Отправляем...';
+    this._submitBtn.disabled    = true;
 
     try {
       await api.submitLead({
-        firstName: data.firstName,
-        lastName: data.lastName,
-        contactMethod: data.contactMethod,
-        contact: data.contact,
-        question: data.question || null,
-        doctorId: this._form.dataset.doctorId || null,
-        doctorName: this._form.dataset.doctorName || null,
-        type: this._mode,
+        firstName:       data.firstName.trim(),
+        lastName:        data.lastName?.trim() || null,
+        contactMethod:   data.contactMethod,
+        contact:         data.contact.trim(),
+        question:        data.question?.trim() || null,
+        doctorId:        this._doctorId,
+        doctorName:      this._doctorName || null,
+        type:            this._mode,
+        quizStage:       this._quizStage,
+        quizCategories:  this._quizCategories,
       });
 
       this.el.querySelector('.modal__form-content').style.display = 'none';
       this._success.style.display = 'block';
+      setTimeout(() => this.close(), TIMEOUTS.MODAL_CLOSE_AFTER_SUCCESS);
 
-      setTimeout(() => this.close(), 3500);
     } catch (err) {
-      alert('Произошла ошибка. Попробуйте ещё раз.');
-      submitBtn.textContent = 'Отправить заявку';
-      submitBtn.disabled = false;
+      toast.error('Произошла ошибка. Попробуйте ещё раз.');
+      this._submitBtn.textContent = 'Отправить заявку';
+      this._submitBtn.disabled    = false;
     }
   }
 }
 
-// Синглтон
 export const modal = new Modal();
 </file>
 
@@ -6941,6 +7111,126 @@ async function init() {
 }
 
 init();
+</file>
+
+<file path="frontend/review-detail.html">
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Отзыв — ROMANSTORE ГИД</title>
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+<div class="page-wrapper">
+  <div class="page-content">
+
+    <header class="header header--light">
+      <a href="javascript:history.back()" class="header__back">← Назад</a>
+      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
+    </header>
+
+    <div id="review-detail" style="min-height:60vh;"></div>
+
+    <div style="padding:0 25px 48px;text-align:center;">
+      <a href="specialists.html" class="btn btn--primary btn--full">Найти специалиста</a>
+    </div>
+
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="footer__logo">ROMANSTORE — ГИД</div>
+  <div class="footer__links">
+    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
+    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
+  </div>
+  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
+</footer>
+
+<script type="module">
+import { api } from './js/core/Api.js';
+
+function render(r) {
+  const rating   = Math.round(r.rating || 5);
+  const stars    = '★'.repeat(rating) + '☆'.repeat(5 - rating);
+  const name     = r.author_name || '—';
+  const initials = name.charAt(0).toUpperCase();
+  const title    = r.title || '';
+  const date     = r.created_at
+    ? new Date(r.created_at).toLocaleDateString('ru', { day:'numeric', month:'long', year:'numeric' })
+    : '';
+  const docName  = r.doctor_name || null;
+  const docSpec  = r.doctor_spec || null;
+  const docId    = r.doctor_id_ref || r.doctor_id || null;
+
+  // Показываем full_text если заполнен, иначе text
+  const rawText = r.full_text || r.text || '';
+  const paragraphs = rawText.split(/\n\n+/).filter(Boolean);
+
+  document.title = (title || 'Отзыв') + ' — ROMANSTORE ГИД';
+
+  document.getElementById('review-detail').innerHTML = `
+    <div class="review-detail__card">
+      <div class="review-detail__top">
+        <div class="review-card__avatar review-card__avatar--lg">${initials}</div>
+        <div>
+          <div class="review-detail__author">${name}</div>
+          ${date ? `<div class="review-detail__date">${date}</div>` : ''}
+          <div class="review-detail__stars">${stars}</div>
+        </div>
+      </div>
+      ${title ? `<h1 class="review-detail__title">${title}</h1>` : ''}
+      <div class="review-detail__text">
+        ${paragraphs.map(p => `<p>${p}</p>`).join('')}
+      </div>
+      ${docName ? `
+        <div class="review-detail__doctor">
+          <div class="review-detail__doctor-label">Специалист</div>
+          <a href="${docId ? `doctor.html?id=${docId}` : 'specialists.html'}"
+             class="review-detail__doctor-card">
+            <div class="review-card__doctor-avatar"></div>
+            <div>
+              <div class="review-card__doctor-name">${docName}</div>
+              ${docSpec ? `<div class="review-card__doctor-spec">${docSpec}</div>` : ''}
+            </div>
+            <span class="review-detail__doctor-btn">Подробнее</span>
+          </a>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+async function init() {
+  const id = parseInt(new URLSearchParams(location.search).get('id'));
+  const container = document.getElementById('review-detail');
+
+  if (!id) {
+    container.innerHTML = '<p style="text-align:center;color:#A89080;padding:60px 25px;">Отзыв не найден</p>';
+    return;
+  }
+
+  try {
+    const data = await api.get(`/reviews/${id}`);
+    if (data?.review) {
+      render(data.review);
+    } else {
+      container.innerHTML = '<p style="text-align:center;color:#A89080;padding:60px 25px;">Отзыв не найден</p>';
+    }
+  } catch (e) {
+    console.error('Ошибка загрузки отзыва:', e);
+    container.innerHTML = '<p style="text-align:center;color:#A89080;padding:60px 25px;">Не удалось загрузить отзыв</p>';
+  }
+}
+
+init();
+</script>
+</body>
+</html>
 </file>
 
 <file path="repomix-output.md">
@@ -18014,6 +18304,117 @@ romanstore-gid/
 ````
 </file>
 
+<file path="backend/controllers/reviewsController.js">
+import { query } from '../config/db.js';
+
+export const reviewsController = {
+
+  async getPublic(req, res) {
+    try {
+      const { rows } = await query(
+        `SELECT r.*, d.name AS doctor_name, d.specialization AS doctor_spec
+         FROM reviews r
+         LEFT JOIN doctors d ON d.id = r.doctor_id
+         WHERE r.is_visible = TRUE
+         ORDER BY r.created_at DESC
+         LIMIT 20`
+      );
+      res.json({ reviews: rows });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+
+  async getById(req, res) {
+    try {
+      const { rows } = await query(
+        `SELECT r.*, d.name AS doctor_name, d.specialization AS doctor_spec, d.id AS doctor_id_ref
+         FROM reviews r
+         LEFT JOIN doctors d ON d.id = r.doctor_id
+         WHERE r.id = $1 AND r.is_visible = TRUE`,
+        [req.params.id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Отзыв не найден' });
+      res.json({ review: rows[0] });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+
+  async getAll(req, res) {
+    try {
+      const { rows } = await query(
+        `SELECT r.*, d.name AS doctor_name
+         FROM reviews r
+         LEFT JOIN doctors d ON d.id = r.doctor_id
+         ORDER BY r.created_at DESC`
+      );
+      res.json({ reviews: rows });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+
+  async create(req, res) {
+    try {
+      const { doctor_id, author_name, rating, title, text, full_text, is_visible } = req.body;
+      if (!author_name || !text) return res.status(400).json({ error: 'Имя и текст обязательны' });
+      const { rows } = await query(
+        `INSERT INTO reviews (doctor_id, author_name, rating, title, text, full_text, is_visible)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [doctor_id || null, author_name, rating || 5.0, title || null, text, full_text || null, is_visible !== false]
+      );
+      res.json({ review: rows[0] });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка создания отзыва' });
+    }
+  },
+
+  async update(req, res) {
+    try {
+      const { author_name, rating, title, text, full_text, is_visible, doctor_id } = req.body;
+      if (!author_name || !text) return res.status(400).json({ error: 'Имя и текст обязательны' });
+      const { rows } = await query(
+        `UPDATE reviews
+         SET author_name=$2, rating=$3, title=$4, text=$5, full_text=$6, is_visible=$7, doctor_id=$8
+         WHERE id=$1 RETURNING *`,
+        [req.params.id, author_name, rating || 5.0, title || null, text, full_text || null, is_visible !== false, doctor_id || null]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Отзыв не найден' });
+      res.json({ review: rows[0] });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка обновления' });
+    }
+  },
+
+  async toggleVisibility(req, res) {
+    try {
+      const { rows } = await query(
+        `UPDATE reviews SET is_visible = NOT is_visible WHERE id = $1 RETURNING *`,
+        [req.params.id]
+      );
+      res.json({ review: rows[0] });
+    } catch (err) {
+      res.status(500).json({ error: 'Ошибка обновления' });
+    }
+  },
+
+  async remove(req, res) {
+    try {
+      await query('DELETE FROM reviews WHERE id = $1', [req.params.id]);
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: 'Ошибка удаления' });
+    }
+  },
+};
+</file>
+
 <file path="frontend/css/scss/_pages.scss">
 // ============================================
 // PAGES — стили всех секций и страниц
@@ -21990,6 +22391,83 @@ body {
   .all-specialists-btn {
     padding: 0 200px 16px;
   }
+}
+
+.toast-container {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  pointer-events: none;
+  width: calc(100% - 48px);
+  max-width: 400px;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #3D2B1F;
+  color: #FFFFFF;
+  border-radius: 14px;
+  padding: 12px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.25);
+  width: 100%;
+  pointer-events: all;
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.toast--visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.toast--success { background: #4A7C59; }
+.toast--error   { background: #8B3A3A; }
+.toast--warn    { background: #8B6F3A; }
+.toast--info    { background: #3D2B1F; }
+
+.toast__icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.toast__msg {
+  flex: 1;
+}
+
+.toast__close {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  color: rgba(255,255,255,0.6);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 2px;
+  line-height: 1;
+  transition: color 0.15s;
+}
+
+.toast__close:hover {
+  color: #FFFFFF;
 }
 
 /*# sourceMappingURL=main.css.map */
