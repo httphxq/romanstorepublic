@@ -21,48 +21,47 @@
     <!-- Doctor Hero — фото + инфо в одной карточке -->
 
 
-  <div class="doctor-hero">
-    <div class="doctor-hero__card">
-      <img class="doctor-hero__photo" id="doctor-photo" src="" alt="Фото специалиста" />
-      
-      <div class="doctor-hero__info">
-        <!-- Имя врача (вынесено отдельно) -->
-        <h1 class="doctor-hero__name" id="doctor-name">Загрузка...</h1>
+  <div class="doctor-layout">
+    
+    <!-- Карточка врача (Левая колонка) -->
+    <div class="doctor-hero">
+      <div class="doctor-hero__card">
+        <img class="doctor-hero__photo" id="doctor-photo" src="" alt="Фото специалиста" />
         
-        <!-- Контейнер для плашек, чтобы они встали в одну строку -->
-        <div class="doctor-hero__meta">
-          <!-- Специальность -->
-          <div class="doctor-hero__spec-wrapper">
-            <img src="assets/icons/doctor.svg" alt="Иконка специальности" class="doctor-hero__icon" />
-            <div class="doctor-hero__spec" id="doctor-spec"></div>
-          </div>
+        <div class="doctor-hero__info">
+          <h1 class="doctor-hero__name" id="doctor-name">Загрузка...</h1>
+          
+          <div class="doctor-hero__meta">
+            <div class="doctor-hero__spec-wrapper">
+              <img src="assets/icons/doctor.svg" alt="Иконка специальности" class="doctor-hero__icon" />
+              <div class="doctor-hero__spec" id="doctor-spec"></div>
+            </div>
 
-          <!-- Опыт работы -->
-          <div class="doctor-hero__badge">
-            <img src="assets/icons/star.svg" alt="Иконка звезды" class="doctor-hero__icon" />
-            <div class="doctor-hero__desc" id="doctor-exp"></div>
+            <div class="doctor-hero__badge">
+              <img src="assets/icons/star.svg" alt="Иконка звезды" class="doctor-hero__icon" />
+              <div class="doctor-hero__desc" id="doctor-exp"></div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <!-- Кнопка записи -->
-      <div class="doctor-hero__btn">
-        <button class="btn btn--primary btn--full" id="btn-book-top">
-          <img src="assets/icons/calendar.svg" alt="Иконка календаря" class="btn__icon" />
-          Записаться на приём
-        </button>
+        <div class="doctor-hero__btn">
+          <button class="btn btn--primary btn--full" id="btn-book-top">
+            <img src="assets/icons/calendar.svg" alt="Иконка календаря" class="btn__icon" />
+            Записаться на приём
+          </button>
+        </div>
       </div>
     </div>
-  </div>
 
-    <!-- Book button -->
-    
-
-    <!-- Helps with -->
+    <!-- Блок "С чем поможет" (Правая колонка) -->
     <div class="doctor-helps fade-in">
       <div class="doctor-helps__title">С чем поможет?</div>
-      <ul class="doctor-helps__list" id="doctor-helps-list"></ul>
+      <ul class="doctor-helps__list" id="doctor-helps-list">
+        <!-- Сюда будут прилетать li из JS -->
+      </ul>
     </div>
+
+  </div>
 
     <!-- About -->
     <div class="doctor-about fade-in">

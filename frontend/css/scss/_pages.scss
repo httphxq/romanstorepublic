@@ -833,10 +833,38 @@
   @include md { margin-left: $px-tablet; margin-right: $px-tablet; }
   @include lg { margin-left: $px-desktop; margin-right: $px-desktop; }
 }
+.doctor-layout {
+  display: flex;
+  flex-direction: column;
+  gap: $sp-16;
+  padding: 0 25px;
+  margin: $sp-36 0;
+  justify-content: center;
+  
+
+  @include md {
+    flex-direction: row;
+    align-items: stretch; // одинаковая высота
+    padding: 0 40px;
+    gap: $sp-24;
+
+  }
+
+  @include lg {
+    padding: 0 200px;
+    gap: $sp-32;
+  }
+}
 
 .doctor-hero {
   position: relative;
-  padding: 0 30px;
+  padding: 0;
+  @include md { 
+    flex: 0 0 360px; 
+  }
+  @include lg {
+    flex: 0 0 420px;
+  }
 
   
 
@@ -862,7 +890,9 @@
   }
 
   &__card {
-    margin: $sp-24 0 0;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    height: 100%;
     position: relative;
     z-index: 2;
     background: rgba(255,255,255,0.92);
@@ -960,7 +990,11 @@
 .doctor-helps {
   @extend %doctor-section;
   @include glass(0.85, $r-xl);
+  @include md { flex: 1; min-width: 0; margin-bottom: 0;}
+  @include lg { flex: 1; min-width: 400px; margin: 0;max-width: 500px;}
+
   padding: $sp-20;
+  margin: 0 0;
 
   &__title { @include t-h4; color: $c-text; text-align: center; margin-bottom: $sp-12; }
   &__list  { display: flex; flex-direction: column; gap: $sp-8; }
