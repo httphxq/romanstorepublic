@@ -922,7 +922,7 @@
     align-items: center;
     justify-content: center; // Если текст на мобилке по центру
     gap: 8px; // Расстояние между иконкой и текстом
-    margin: $sp-8; 
+    margin: 0; 
     padding: $sp-8 $sp-10;
     border-radius: $sp-16;
 
@@ -1129,11 +1129,12 @@
   }
 
   &__tag      { @include tag; margin-bottom: 0; }
-  &__title    { @include t-h2; color: $c-text; margin-bottom: $sp-12; margin-top: $sp-20; }
-  &__subtitle { @include t-subtitle; font-style: italic; }
+  &__title    { @include t-h2; color: $c-text; margin-bottom: $sp-12; margin-top: $sp-20; text-align: left;}
+  &__subtitle { @include t-subtitle; font-style: italic; text-align: left;}
 
   &__body {
-    padding: $sp-24 $px-mobile;
+    margin: $sp-24;
+    padding: 0;
     @include md { padding-left: $px-tablet;  padding-right: $px-tablet; }
     @include lg { padding-left: $px-desktop; padding-right: $px-desktop; }
   }
@@ -1146,7 +1147,7 @@
     border-radius: $r-lg;
     padding: $sp-12 $sp-16;
     margin-bottom: $sp-24;
-    border: 1px solid $c-border;
+    border: 1px solid rgba(110, 90, 0, 0.067);
 
     &-logo  { width: 32px; height: 32px; border-radius: 50%; background: $c-primary; flex-shrink: 0; }
     &-name  { @include t-h5; color: $c-text; }
@@ -1282,6 +1283,7 @@
   padding: $sp-14;
   background: rgba(255,255,255,0.6);
   border-radius: $r-lg;
+  border: 1px solid $c-border;
   text-decoration: none;
   transition: background $tr;
 
