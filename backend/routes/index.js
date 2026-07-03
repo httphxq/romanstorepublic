@@ -1,18 +1,16 @@
 import { Router } from 'express';
-import { doctorsController }  from '../controllers/doctorsController.js';
-import { articlesController } from '../controllers/articlesController.js';
-import { leadsController }    from '../controllers/leadsController.js';
-import { quizController }     from '../controllers/quizController.js';
-import { adminController }    from '../controllers/adminController.js';
-import { reviewsController }  from '../controllers/reviewsController.js';
-import { productsController } from '../controllers/productsController.js';
-import { adminAuth }          from '../middleware/adminAuth.js';
+import { doctorsController }    from '../controllers/doctorsController.js';
+import { articlesController }   from '../controllers/articlesController.js';
+import { leadsController }      from '../controllers/leadsController.js';
+import { quizController }       from '../controllers/quizController.js';
+import { adminController }      from '../controllers/adminController.js';
+import { reviewsController }    from '../controllers/reviewsController.js';
+import { productsController }   from '../controllers/productsController.js';
+import { dictionaryController } from '../controllers/dictionaryController.js';
+import { adminAuth }            from '../middleware/adminAuth.js';
 import {
-  validateLead,
-  validateLeadStatus,
-  validateDoctor,
-  validateArticle,
-  validateReview,
+  validateLead, validateLeadStatus,
+  validateDoctor, validateArticle, validateReview,
 } from '../middleware/validate.js';
 
 const router = Router();
@@ -28,6 +26,12 @@ router.get('/reviews',           reviewsController.getPublic);
 router.get('/reviews/:id',       reviewsController.getById);
 
 router.get('/products',          productsController.getAll);
+
+// Справочники (публичные — нужны квизу и фронту)
+router.get('/dictionary/categories',       dictionaryController.getCategories); // <-- Добавили
+router.get('/dictionary/life-stages',      dictionaryController.getLifeStages);
+router.get('/dictionary/specializations',  dictionaryController.getSpecializations);
+router.get('/dictionary/quiz-concerns',    dictionaryController.getQuizConcerns);
 
 router.post('/leads',            validateLead, leadsController.create);
 router.post('/quiz/match',       quizController.match);
@@ -62,5 +66,13 @@ router.get('/admin/products',                 adminAuth, productsController.getA
 router.post('/admin/products',                adminAuth, productsController.create);
 router.put('/admin/products/:id',             adminAuth, productsController.update);
 router.delete('/admin/products/:id',          adminAuth, productsController.remove);
+
+// ── Admin: Справочники ───────────────────────────────────────────
+router.post('/admin/dictionary/categories',       adminAuth, dictionaryController.createCategory); // <-- Добавили
+router.delete('/admin/dictionary/categories/:id', adminAuth, dictionaryController.deleteCategory); // <-- Добавили
+router.post('/admin/dictionary/specializations',   adminAuth, dictionaryController.createSpecialization);
+router.delete('/admin/dictionary/specializations/:id', adminAuth, dictionaryController.deleteSpecialization);
+router.post('/admin/dictionary/quiz-concerns',     adminAuth, dictionaryController.createQuizConcern);
+router.delete('/admin/dictionary/quiz-concerns/:id',   adminAuth, dictionaryController.deleteQuizConcern);
 
 export default router;

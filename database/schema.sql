@@ -146,3 +146,25 @@ CREATE INDEX IF NOT EXISTS idx_articles_active   ON articles(is_active, publishe
 CREATE INDEX IF NOT EXISTS idx_articles_featured ON articles(is_featured, published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reviews_doctor    ON reviews(doctor_id, is_visible);
 CREATE INDEX IF NOT EXISTS idx_products_active   ON products(is_active, sort_order);
+
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS full_text TEXT;
+
+-- Создаем таблицу связей, которую безуспешно ищет код
+CREATE TABLE IF NOT EXISTS doctor_categories (
+    doctor_id INT NOT NULL,
+    category_slug VARCHAR(255) NOT NULL,
+    PRIMARY KEY (doctor_id, category_slug)
+);
+
+CREATE TABLE general_categories (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(200) UNIQUE NOT NULL,
+    sort_order INT DEFAULT 0,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE doctor_general_categories (
+    doctor_id INT REFERENCES doctors(id) ON DELETE CASCADE,
+    category_id INT REFERENCES general_categories(id) ON DELETE CASCADE,
+    PRIMARY KEY (doctor_id, category_id)
+);

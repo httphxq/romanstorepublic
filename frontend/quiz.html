@@ -24,73 +24,36 @@
         <p class="quiz-page__sub">Это займёт меньше минуты</p>
       </div>
 
-      <!-- Progress -->
       <div class="quiz-progress">
         <div class="quiz-progress__dot active"></div>
         <div class="quiz-progress__dot"></div>
       </div>
 
-      <!-- Quiz container -->
       <div id="quiz-container">
 
-        <!-- Slide 1: Stage -->
         <div class="quiz-slide active" data-step="0" data-multi="false">
           <div class="quiz-card">
             <div class="quiz-card__question">На каком этапе вы сейчас?</div>
-            <div class="quiz-options">
-              <div class="quiz-option" data-value="planning">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Я только планирую беременность</span>
-              </div>
-              <div class="quiz-option" data-value="pregnancy">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Я уже беременна</span>
-              </div>
-              <div class="quiz-option" data-value="motherhood">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Я уже Мама</span>
-              </div>
-            </div>
+            
+            <div class="quiz-options" id="quiz-options-stages"></div>
+            
             <p class="quiz-card__hint">Это поможет точнее подобрать специалистов</p>
             <button class="btn btn--primary btn--full quiz-next-btn">Далее</button>
           </div>
         </div>
 
-        <!-- Slide 2: Categories -->
         <div class="quiz-slide" data-step="1" data-multi="true">
           <div class="quiz-card">
             <div class="quiz-card__question">Что сейчас для вас более важно?</div>
-            <div class="quiz-options">
-              <div class="quiz-option" data-value="health">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Проверить здоровье</span>
-              </div>
-              <div class="quiz-option" data-value="doctor">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Найти врача</span>
-              </div>
-              <div class="quiz-option" data-value="nutrition">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Питание и витамины</span>
-              </div>
-              <div class="quiz-option" data-value="psychology">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Психологическое состояние</span>
-              </div>
-              <div class="quiz-option" data-value="recovery">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Восстановление после родов</span>
-              </div>
-            </div>
+            
+            <div class="quiz-options" id="quiz-options-concerns"></div>
+            
             <p class="quiz-card__hint">Можно выбрать несколько вариантов</p>
             <button class="btn btn--primary btn--full quiz-next-btn">Далее</button>
           </div>
         </div>
 
-      </div><!-- /quiz-container -->
-
-      <!-- Thinking screen -->
-      <div class="quiz-thinking" id="quiz-thinking">
+      </div><div class="quiz-thinking" id="quiz-thinking">
         <div class="quiz-thinking__card">
           <h2 class="quiz-thinking__title">Думаем...</h2>
           <p class="quiz-thinking__sub">Подбираем специалистов под ваш запрос</p>

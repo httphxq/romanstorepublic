@@ -2,7 +2,58 @@ import { api } from '../core/Api.js';
 import { FadeInObserver } from '../components/FadeInObserver.js';
 
 async function init() {
-  // Статьи для блока "Специально для вас"
+  // 1. ДИНАМИЧЕСКИЕ КАТЕГОРИИ СВЯЗАННЫЕ С ВРАЧАМИ
+  const categoriesContainer = document.getElementById('categories-list');
+  if (categoriesContainer) {
+    try {
+      // Пытаемся получить врачей через твой класс api, либо через обычный fetch
+      let doctors = [];
+      if (typeof api.getDoctors === 'function') {
+        const data = await api.getDoctors();
+        doctors = data?.doctors || [];
+      } else {
+        const response = await fetch('/api/doctors');
+        if (response.ok) {
+          const data = await response.json();
+          doctors = data.doctors || [];
+        }
+      }
+
+      // Собираем только реально существующие у активных врачей категории
+      const activeCategories = new Map();
+
+      doctors.forEach(doctor => {
+        if (doctor.category_slugs && doctor.category_names) {
+          doctor.category_slugs.forEach((slug, index) => {
+            const name = doctor.category_names[index];
+            if (slug && name) {
+              activeCategories.set(slug, name); // Map автоматически уберет дубликаты
+            }
+          });
+        }
+      });
+
+      // Рендерим кнопки категорий
+      if (activeCategories.size > 0) {
+        categoriesContainer.innerHTML = ''; // Очищаем от статики
+        activeCategories.forEach((name, slug) => {
+          const categoryLink = document.createElement('a');
+          categoryLink.href = `results.html?category=${slug}`;
+          categoryLink.className = 'category-item';
+          categoryLink.textContent = name;
+          categoriesContainer.appendChild(categoryLink);
+        });
+      } else {
+        categoriesContainer.innerHTML = '<p style="padding:0 20px;color:#A89080;font-size:13px;">Сейчас нет доступных категорий специалистов.</p>';
+      }
+
+    } catch (err) {
+      console.error('Ошибка загрузки динамических категорий:', err.message);
+      categoriesContainer.innerHTML = '<p style="padding:0 20px;color:red;font-size:13px;">Ошибка загрузки категорий</p>';
+    }
+  }
+
+  // 2. Статьи для блока "Специально для вас"
   const articlesSlider = document.getElementById('specialists-articles');
   if (articlesSlider) {
     try {

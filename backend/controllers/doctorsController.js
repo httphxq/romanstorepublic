@@ -4,36 +4,47 @@ export const doctorsController = {
 
   async getAll(req, res) {
     try {
-      const { category, tier, limit = 100 } = req.query;
-
+      const { limit = 100, tier } = req.query;
       let sql = `
-        SELECT DISTINCT d.*,
-          array_agg(DISTINCT dc.category_slug) FILTER (WHERE dc.category_slug IS NOT NULL) AS category_slugs
+        SELECT d.*,
+          COALESCE(array_agg(DISTINCT c.slug) FILTER (WHERE c.slug IS NOT NULL), '{}') AS category_slugs,
+          COALESCE(array_agg(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names,
+          COALESCE(array_agg(DISTINCT ls.name) FILTER (WHERE ls.name IS NOT NULL), '{}') AS life_stage_names,
+          COALESCE(array_agg(DISTINCT ls.id) FILTER (WHERE ls.id IS NOT NULL), '{}') AS life_stage_ids,
+          COALESCE(array_agg(DISTINCT s.name) FILTER (WHERE s.name IS NOT NULL), '{}') AS specialization_names,
+          COALESCE(array_agg(DISTINCT s.id) FILTER (WHERE s.id IS NOT NULL), '{}') AS specialization_ids,
+          COALESCE(array_agg(DISTINCT qc.name) FILTER (WHERE qc.name IS NOT NULL), '{}') AS quiz_concern_names,
+          COALESCE(array_agg(DISTINCT qc.id) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids
         FROM doctors d
         LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
+        LEFT JOIN categories c ON c.slug = dc.category_slug
+        LEFT JOIN doctor_life_stages dls ON dls.doctor_id = d.id
+        LEFT JOIN life_stages ls ON ls.id = dls.life_stage_id
+        LEFT JOIN doctor_specializations dsp ON dsp.doctor_id = d.id
+        LEFT JOIN specializations s ON s.id = dsp.specialization_id
+        LEFT JOIN doctor_quiz_concerns dqc ON dqc.doctor_id = d.id
+        LEFT JOIN quiz_concerns qc ON qc.id = dqc.quiz_concern_id
         WHERE d.is_active = TRUE
           AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
       `;
       const params = [];
-
-      if (category) {
-        params.push(category);
-        sql += ` AND (d.category_slug = $${params.length} OR dc.category_slug = $${params.length})`;
-      }
-      if (tier) {
-        params.push(tier);
-        sql += ` AND d.tier = $${params.length}`;
-      }
-
-      sql += ` GROUP BY d.id ORDER BY d.tier DESC, d.sort_order DESC, d.created_at DESC`;
-      sql += ` LIMIT $${params.length + 1}`;
+      if (tier) { params.push(tier); sql += ` AND d.tier = $${params.length}`; }
+      sql += ` GROUP BY d.id ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC, d.created_at DESC LIMIT $${params.length + 1}`;
       params.push(limit);
 
       const { rows } = await query(sql, params);
+
+      const formattedRows = rows.map(row => ({
+        ...row,
+        specialization: row.specialization_names.length > 0 
+          ? row.specialization_names.join(', ') 
+          : row.specialization
+      }));
+
       res.json({
-        doctors:  rows,
-        featured: rows.filter(d => d.tier === 'featured'),
-        standard: rows.filter(d => d.tier !== 'featured'),
+        doctors:  formattedRows,
+        featured: formattedRows.filter(d => d.tier === 'featured'),
+        standard: formattedRows.filter(d => d.tier !== 'featured'),
       });
     } catch (err) {
       console.error(err);
@@ -43,19 +54,38 @@ export const doctorsController = {
 
   async getById(req, res) {
     try {
-      const { rows } = await query(
-        `SELECT d.*,
-           array_agg(DISTINCT dc.category_slug) FILTER (WHERE dc.category_slug IS NOT NULL) AS category_slugs
-         FROM doctors d
-         LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
-         WHERE d.id = $1
-         GROUP BY d.id`,
-        [req.params.id]
-      );
+      const { rows } = await query(`
+        SELECT d.*,
+          COALESCE(array_agg(DISTINCT c.slug) FILTER (WHERE c.slug IS NOT NULL), '{}') AS category_slugs,
+          COALESCE(array_agg(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names,
+          COALESCE(array_agg(DISTINCT ls.name) FILTER (WHERE ls.name IS NOT NULL), '{}') AS life_stage_names,
+          COALESCE(array_agg(DISTINCT ls.id) FILTER (WHERE ls.id IS NOT NULL), '{}') AS life_stage_ids,
+          COALESCE(array_agg(DISTINCT s.name) FILTER (WHERE s.name IS NOT NULL), '{}') AS specialization_names,
+          COALESCE(array_agg(DISTINCT s.id) FILTER (WHERE s.id IS NOT NULL), '{}') AS specialization_ids,
+          COALESCE(array_agg(DISTINCT qc.name) FILTER (WHERE qc.name IS NOT NULL), '{}') AS quiz_concern_names,
+          COALESCE(array_agg(DISTINCT qc.id) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids
+        FROM doctors d
+        LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
+        LEFT JOIN categories c ON c.slug = dc.category_slug
+        LEFT JOIN doctor_life_stages dls ON dls.doctor_id = d.id
+        LEFT JOIN life_stages ls ON ls.id = dls.life_stage_id
+        LEFT JOIN doctor_specializations dsp ON dsp.doctor_id = d.id
+        LEFT JOIN specializations s ON s.id = dsp.specialization_id
+        LEFT JOIN doctor_quiz_concerns dqc ON dqc.doctor_id = d.id
+        LEFT JOIN quiz_concerns qc ON qc.id = dqc.quiz_concern_id
+        WHERE d.id = $1 AND d.is_active = TRUE
+        GROUP BY d.id
+      `, [req.params.id]);
+
       if (!rows.length) return res.status(404).json({ error: 'Врач не найден' });
+      
       const doctor = rows[0];
+      if (doctor.specialization_names && doctor.specialization_names.length > 0) {
+        doctor.specialization = doctor.specialization_names.join(', ');
+      }
+
       const { rows: reviews } = await query(
-        'SELECT * FROM reviews WHERE doctor_id = $1 AND is_visible = TRUE ORDER BY created_at DESC',
+        `SELECT * FROM reviews WHERE doctor_id = $1 AND is_visible = TRUE ORDER BY created_at DESC`,
         [doctor.id]
       );
       res.json({ doctor, reviews });
@@ -68,42 +98,25 @@ export const doctorsController = {
   async create(req, res) {
     try {
       const {
-        name, specialization, degree, experience, photo_url, about, helps,
-        diagnostics, experience_detail, education, price,
-        category_slugs, tier, active_until
+        name, specialization, degree, experience, photo_url, about,
+        helps, diagnostics, education, price, category_slug,
+        category_slugs, tier, active_until, is_active,
+        life_stage_ids, specialization_ids, quiz_concern_ids,
       } = req.body;
-
-      if (!name || !specialization) {
-        return res.status(400).json({ error: 'Имя и специализация обязательны' });
-      }
-
-      // Первая категория идёт в старое поле для совместимости
-      const primarySlug = Array.isArray(category_slugs) ? category_slugs[0] : category_slugs;
 
       const { rows } = await query(
         `INSERT INTO doctors
-           (name, specialization, degree, experience, photo_url, about, helps,
-            diagnostics, experience_detail, education, price, category_slug, tier, active_until)
+          (name, specialization, degree, experience, photo_url, about,
+           helps, diagnostics, education, price, category_slug, tier, active_until, is_active)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-        [name, specialization, degree || null, experience || null, photo_url || null,
-         about || null, helps || null, diagnostics || null, experience_detail || null,
-         education || null, price || null, primarySlug || null,
-         tier || 'standard', active_until || null]
+        [name, specialization || null, degree || null, experience || null, photo_url || null,
+         about || null, helps || null, diagnostics || null, education || null,
+         price || null, category_slug || (category_slugs?.[0]) || null,
+         tier || 'standard', active_until || null, is_active !== false]
       );
-
       const doctor = rows[0];
 
-      // Добавляем все категории в таблицу связей
-      if (Array.isArray(category_slugs) && category_slugs.length) {
-        for (const slug of category_slugs) {
-          await query(
-            `INSERT INTO doctor_categories (doctor_id, category_slug)
-             VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-            [doctor.id, slug]
-          );
-        }
-      }
-
+      await _setRelations(doctor.id, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids);
       res.json({ doctor });
     } catch (err) {
       console.error(err);
@@ -114,37 +127,28 @@ export const doctorsController = {
   async update(req, res) {
     try {
       const {
-        name, specialization, degree, experience, photo_url, about, helps,
-        diagnostics, experience_detail, education, price,
-        category_slugs, tier, active_until, is_active
+        name, specialization, degree, experience, photo_url, about,
+        helps, diagnostics, education, price, category_slug,
+        category_slugs, tier, active_until, is_active,
+        life_stage_ids, specialization_ids, quiz_concern_ids,
       } = req.body;
-
-      const primarySlug = Array.isArray(category_slugs) ? category_slugs[0] : category_slugs;
 
       const { rows } = await query(
         `UPDATE doctors SET
-           name=$2, specialization=$3, degree=$4, experience=$5, photo_url=$6,
-           about=$7, helps=$8, diagnostics=$9, experience_detail=$10, education=$11,
-           price=$12, category_slug=$13, tier=$14, active_until=$15, is_active=$16,
-           updated_at=NOW()
+          name=$2, specialization=$3, degree=$4, experience=$5, photo_url=$6,
+          about=$7, helps=$8, diagnostics=$9, education=$10, price=$11,
+          category_slug=$12, tier=$13, active_until=$14, is_active=$15,
+          updated_at=NOW()
          WHERE id=$1 RETURNING *`,
-        [req.params.id, name, specialization, degree, experience, photo_url,
-         about, helps, diagnostics, experience_detail, education, price,
-         primarySlug, tier || 'standard', active_until || null, is_active !== false]
+        [req.params.id, name, specialization || null, degree || null, experience || null,
+         photo_url || null, about || null, helps || null, diagnostics || null,
+         education || null, price || null,
+         category_slug || (category_slugs?.[0]) || null,
+         tier || 'standard', active_until || null, is_active !== false]
       );
+      if (!rows.length) return res.status(404).json({ error: 'Врач не найден' });
 
-      // Обновляем категории — удаляем старые, вставляем новые
-      if (Array.isArray(category_slugs)) {
-        await query('DELETE FROM doctor_categories WHERE doctor_id = $1', [req.params.id]);
-        for (const slug of category_slugs) {
-          await query(
-            `INSERT INTO doctor_categories (doctor_id, category_slug)
-             VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-            [req.params.id, slug]
-          );
-        }
-      }
-
+      await _setRelations(req.params.id, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids);
       res.json({ doctor: rows[0] });
     } catch (err) {
       console.error(err);
@@ -161,3 +165,46 @@ export const doctorsController = {
     }
   },
 };
+
+// Вынесли функцию из объекта контроллера наружу, исправив скобки
+async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializationIds, quizConcernIds) {
+  if (Array.isArray(categorySlugs)) {
+    await query('DELETE FROM doctor_categories WHERE doctor_id = $1', [doctorId]);
+    for (const slug of categorySlugs) {
+      await query(
+        'INSERT INTO doctor_categories (doctor_id, category_slug) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [doctorId, slug]
+      );
+    }
+  }
+
+  if (Array.isArray(lifeStageIds)) {
+    await query('DELETE FROM doctor_life_stages WHERE doctor_id = $1', [doctorId]);
+    for (const id of lifeStageIds) {
+      await query(
+        'INSERT INTO doctor_life_stages (doctor_id, life_stage_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [doctorId, id]
+      );
+    }
+  }
+
+  if (Array.isArray(specializationIds)) {
+    await query('DELETE FROM doctor_specializations WHERE doctor_id = $1', [doctorId]);
+    for (const id of specializationIds) {
+      await query(
+        'INSERT INTO doctor_specializations (doctor_id, specialization_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [doctorId, id]
+      );
+    }
+  }
+
+  if (Array.isArray(quizConcernIds)) {
+    await query('DELETE FROM doctor_quiz_concerns WHERE doctor_id = $1', [doctorId]);
+    for (const id of quizConcernIds) {
+      await query(
+        'INSERT INTO doctor_quiz_concerns (doctor_id, quiz_concern_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [doctorId, id]
+      );
+    }
+  }
+}
