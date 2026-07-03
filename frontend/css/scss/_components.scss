@@ -262,7 +262,7 @@
 // --- CTA-блок (тёмный) ---
 
 .quiz-cta-block {
-  margin: 0;
+  margin: $sp-20 $px-mobile;
   background: $c-primary-dark;
   border-radius: $r-xl;
   padding: $sp-28 $sp-24;

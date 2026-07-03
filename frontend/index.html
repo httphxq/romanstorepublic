@@ -214,5 +214,33 @@
 </footer>
 
 <script type="module" src="js/pages/HomePage.js"></script>
+<!-- Cookie Banner -->
+<div class="cookie-banner" id="cookie-banner">
+  <p>Мы используем файлы cookie для улучшения работы сайта. Продолжая использование, вы соглашаетесь с <a href="privacy.html">политикой конфиденциальности</a>.</p>
+  <button class="btn btn--primary" id="cookie-accept">Принять</button>
+</div>
+
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const banner = document.getElementById('cookie-banner');
+    const acceptBtn = document.getElementById('cookie-accept');
+
+    if (!banner || !acceptBtn) return;
+
+    // Показываем плашку плавно через 2 секунды (2000 миллисекунд)
+    if (!localStorage.getItem('cookieAccepted')) {
+      setTimeout(() => {
+        banner.classList.add('cookie-banner--visible');
+      }, 2000); 
+    }
+
+    // При клике записываем в память и убираем класс
+    acceptBtn.addEventListener('click', () => {
+      localStorage.setItem('cookieAccepted', 'true');
+      banner.classList.remove('cookie-banner--visible');
+    });
+  });
+</script>
+
 </body>
 </html>

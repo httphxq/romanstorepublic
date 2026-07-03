@@ -1047,7 +1047,7 @@ body {
 }
 
 .quiz-cta-block {
-  margin: 0;
+  margin: 20px 25px;
   background: #6B5040;
   border-radius: 32px;
   padding: 28px 24px;
@@ -1106,8 +1106,8 @@ body {
 }
 
 .hero {
-  padding: 48px 25px 36px;
-  margin: 110px 0 32px;
+  padding: 36px 25px 36px;
+  margin: 90px 0 32px;
   gap: 10px;
   text-align: left;
 }
@@ -1358,6 +1358,12 @@ body {
   flex-shrink: 0;
   background: #7B6354;
 }
+.review-card__doctor-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
 .review-card__doctor-name {
   font-size: 10px;
   font-weight: 600;
@@ -1506,6 +1512,56 @@ body {
   .stats__grid {
     grid-template-columns: repeat(4, 1fr);
   }
+}
+
+.cookie-banner {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  /* ИСПРАВЛЕНО: вместо 120px ставим 200%, чтобы она полностью пряталась под экран */
+  transform: translateX(-50%) translateY(200%);
+  width: calc(100% - 48px);
+  max-width: 480px;
+  background: rgba(61, 43, 31, 0.393);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px); /* Для поддержки в Safari */
+  border-radius: 20px;
+  padding: 20px;
+  z-index: 9998;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  /* ИСПРАВЛЕНО: добавили cubic-bezier для более дорогого и плавного вылета */
+  transition: transform 0.5s cubic-bezier(0.25, 1, 0.5, 1);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08); /* Чуть подсветим границы на темном фоне */
+}
+
+.cookie-banner--visible {
+  transform: translateX(-50%) translateY(0);
+}
+
+.cookie-banner p {
+  font-size: 12px !important;
+  color: rgba(255, 255, 255, 0.85) !important;
+  background: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  font-weight: 400 !important;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.cookie-banner a {
+  color: #C4A882;
+  border-bottom-color: rgba(196, 168, 130, 0.4);
+  font-size: 12px !important;
+}
+
+.cookie-banner .btn {
+  width: 100%;
+  font-size: 13px;
+  padding: 10px;
 }
 
 .stat-item {
@@ -1659,7 +1715,7 @@ body {
 }
 
 .article-card-small {
-  width: 360px;
+  width: 345px;
   background: rgba(255, 255, 255, 0.85);
   border-radius: 24px;
   overflow: hidden;

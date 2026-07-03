@@ -48,6 +48,7 @@ export class DoctorCard extends Component {
     const doctorName = review.doctorName || review.doctor_name || '';
     const doctorSpec = review.doctorSpec || review.doctor_spec || '';
     const reviewId   = review.id || (idx + 1);
+    const doctorPhoto = review.doctorPhoto || review.doctor_photo || review.doctor_photo_url || (review.doctor && (review.doctor.photo_url || review.doctor.photo)) || '';
 
     return `
       <div class="review-card" data-review-index="${idx}">
@@ -65,7 +66,14 @@ export class DoctorCard extends Component {
         <div class="review-card__text">${text}</div>
         ${doctorName ? `
           <div class="review-card__doctor">
-            <div class="review-card__doctor-avatar"></div>
+            <div class="review-card__doctor-avatar style="overflow: hidden; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%;"">
+            <img 
+                src="${doctorPhoto || 'assets/images/doctor-placeholder.jpg'}" 
+                alt="${doctorName}" 
+                style="width: 100%; height: 100%; object-fit: cover;"
+                onerror="this.src='assets/images/doctor-placeholder.jpg'"
+              />
+            </div>
             <div>
               <div class="review-card__doctor-name">${doctorName}</div>
               <div class="review-card__doctor-spec">${doctorSpec}</div>

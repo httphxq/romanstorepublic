@@ -20,7 +20,7 @@ async function init() {
   if (reviewsSlider) {
     try {
       const data = await api.get('/reviews');
-      const reviews = data?.reviews || [];
+      const reviews = (data?.reviews || []).slice(0, 7);
       reviewsSlider.innerHTML = reviews.length
         ? reviews.map((r, i) => DoctorCard.renderReviewCard(r, i)).join('')
         : '<p style="padding:0 25px;color:#A89080;font-size:13px;">Отзывов пока нет</p>';
@@ -37,16 +37,23 @@ async function init() {
       const data = await api.getArticles({ limit: 3 });
       const articles = data?.articles || [];
       articlesSlider.innerHTML = articles.length
-        ? articles.map(a => `
-            <div class="article-card-small" onclick="location.href='article-detail.html?id=${a.id}'">
-              <div class="article-card-small__img" style="background:linear-gradient(135deg,#C4A882,#8B6F5E);height:130px;"></div>
-              <div class="article-card-small__body">
-                <div class="article-card-small__tag">${a.tag || 'Статья'}</div>
-                <div class="article-card-small__title">${a.title}</div>
-                <span class="article-card-small__btn">Подробнее</span>
+        ? articles.map(a => {
+            // ИСПРАВЛЕНО: Находим поле картинки статьи из админки
+            const articleImg = a.image_url || a.image || a.photo || '';
+
+            return `
+              <div class="article-card-small" onclick="location.href='article-detail.html?id=${a.id}'">
+                <div class="article-card-small__img" style="background: linear-gradient(135deg,#C4A882,#8B6F5E); height:130px; overflow: hidden; position: relative;">
+                  ${articleImg ? `<img src="${articleImg}" alt="${a.title}" style="width:100%; height:100%; object-fit:cover; display:block;">` : ''}
+                </div>
+                <div class="article-card-small__body">
+                  <div class="article-card-small__tag">${a.tag || 'Статья'}</div>
+                  <div class="article-card-small__title">${a.title}</div>
+                  <span class="article-card-small__btn">Подробнее</span>
+                </div>
               </div>
-            </div>
-          `).join('')
+            `;
+          }).join('')
         : '<p style="padding:0 25px;color:#A89080;font-size:13px;">Статьи появятся здесь</p>';
     } catch (e) {
       console.error('Ошибка загрузки статей:', e.message);

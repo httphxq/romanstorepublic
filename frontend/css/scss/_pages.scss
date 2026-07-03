@@ -5,8 +5,8 @@
 // ---- ГЛАВНАЯ ----
 
 .hero {
-  padding: $sp-48 $px-mobile $sp-36;
-  margin: 110px 0 $sp-32;
+  padding: $sp-36 $px-mobile $sp-36;
+  margin: 90px 0 $sp-32;
   gap: $sp-10;
   text-align: left;
 
@@ -194,7 +194,13 @@
     padding-top: $sp-12;
     border-top: 1px solid $c-border;
 
-    &-avatar { @include avatar(32px); background: $c-bg-dark; }
+    &-avatar { @include avatar(32px); background: $c-bg-dark; 
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover; // Чтобы лицо не сплющивалось
+        border-radius: 50%; // На всякий случай дублируем скругление самой картинке
+      } }
     &-name   { font-size: $fs-10; font-weight: $fw-semibold; color: $c-text; }
     &-spec   { font-size: $fs-10; color: $c-text-muted; }
 
@@ -288,6 +294,51 @@
     @include md { grid-template-columns: repeat(4, 1fr); }
   }
 }
+.cookie-banner {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  /* ИСПРАВЛЕНО: вместо 120px ставим 200%, чтобы она полностью пряталась под экран */
+  transform: translateX(-50%) translateY(200%);
+  width: calc(100% - 48px);
+  max-width: 480px;
+  background: rgba(61, 43, 31, 0.393);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px); /* Для поддержки в Safari */
+  border-radius: 20px;
+  padding: 20px;
+  z-index: 9998;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  /* ИСПРАВЛЕНО: добавили cubic-bezier для более дорогого и плавного вылета */
+  transition: transform 0.5s cubic-bezier(0.25, 1, 0.5, 1);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.25);
+  border: 1px solid rgba(255, 255, 255, 0.08); /* Чуть подсветим границы на темном фоне */
+}
+.cookie-banner--visible {
+  transform: translateX(-50%) translateY(0);
+}
+.cookie-banner p {
+  font-size: 12px !important;
+  color: rgba(255,255,255,0.85) !important;
+  background: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  font-weight: 400 !important;
+  line-height: 1.6;
+  margin: 0;
+}
+.cookie-banner a {
+  color: #C4A882;
+  border-bottom-color: rgba(196,168,130,0.4);
+  font-size: 12px !important;
+}
+.cookie-banner .btn {
+  width: 100%;
+  font-size: 13px;
+  padding: 10px;
+}
 
 .stat-item {
   text-align: center;
@@ -354,7 +405,7 @@
 }
 
 .article-card-small {
-  width: 360px;
+  width: 345px;
   background: rgba(255, 255, 255, 0.85);
   border-radius: $r-lg;
   overflow: hidden;

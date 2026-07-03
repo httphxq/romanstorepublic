@@ -5,7 +5,7 @@ export const reviewsController = {
   async getPublic(req, res) {
     try {
       const { rows } = await query(
-        `SELECT r.*, d.name AS doctor_name, d.specialization AS doctor_spec
+        `SELECT r.*, d.name AS doctor_name, d.specialization AS doctor_spec, d.photo_url AS doctor_photo_url
          FROM reviews r
          LEFT JOIN doctors d ON d.id = r.doctor_id
          WHERE r.is_visible = TRUE
@@ -22,7 +22,7 @@ export const reviewsController = {
   async getById(req, res) {
     try {
       const { rows } = await query(
-        `SELECT r.*, d.name AS doctor_name, d.specialization AS doctor_spec, d.id AS doctor_id_ref
+        `SELECT r.*, d.name AS doctor_name, d.specialization AS doctor_spec, d.id AS doctor_id_ref, d.photo_url AS doctor_photo_url, d.id AS doctor_id_ref
          FROM reviews r
          LEFT JOIN doctors d ON d.id = r.doctor_id
          WHERE r.id = $1 AND r.is_visible = TRUE`,
