@@ -1,13 +1,5 @@
 import { query } from '../config/db.js';
 
-/**
- * Новая логика квиза:
- * Вопрос 1: этап (life_stages: Планирую / Беременна / Мама / Другое)
- * Вопрос 2: что важно (quiz_concerns — динамические из БД)
- * Матчинг: doctor_life_stages + doctor_quiz_concerns + doctor_categories
- */
-
-// Кнопки на /specialists.html — старая система, оставляем
 const BUTTON_MAP = {
   planning:     ['gynecology','planning','reproductive_endocrinology','fertility_specialist','andrology'],
   pregnancy:    ['gynecology','pregnancy','doula','obstetrics'],
@@ -20,7 +12,6 @@ const BUTTON_MAP = {
   other:        [],
 };
 
-// Хелпер, чтобы не дублировать огромную SELECT-часть со склейками во всех запросах
 const SELECT_DOCTOR_WITH_RELATIONS = `
   SELECT d.*,
     COALESCE(array_agg(DISTINCT c.slug) FILTER (WHERE c.slug IS NOT NULL), '{}') AS category_slugs,
@@ -47,125 +38,59 @@ export const quizController = {
     try {
       const { stage, concerns, buttonCategory, lifeStageId, quizConcernIds } = req.body;
 
-      // Режим 1: кнопка на /specialists (старая система)
+      // Функция для получения данных с фильтрацией специализаций по категориям
+      const getDoctorsWithFilter = async (cats) => {
+        const ph = cats.map((_, i) => `$${i + 1}`).join(',');
+        return await query(` 
+          SELECT 
+          d.*, 
+          COALESCE(array_agg(DISTINCT c.slug), '{}') AS category_slugs, 
+          COALESCE(array_agg(DISTINCT s.name), '{}') AS specialization_names, 
+          COALESCE(array_agg(DISTINCT s.id), '{}') AS specialization_ids 
+          FROM 
+          doctors d JOIN doctor_categories dc ON dc.doctor_id = d.id 
+          JOIN categories c ON c.slug = dc.category_slug 
+          LEFT JOIN doctor_specializations ds ON ds.doctor_id = d.id 
+          LEFT JOIN specialization_categories sc ON sc.specialization_id = ds.specialization_id AND sc.category_slug = c.slug 
+          LEFT JOIN specializations s ON s.id = sc.specialization_id WHERE d.is_active = TRUE AND (d.active_until IS NULL 
+          OR d.active_until >= CURRENT_DATE) AND c.slug IN (${ph}) GROUP BY d.id ORDER BY CASE WHEN d.tier='featured' 
+          THEN 0 ELSE 1 END, d.sort_order DESC `, cats);
+      };
+
       if (buttonCategory) {
         const cats = BUTTON_MAP[buttonCategory] || [];
-        let rows;
-        if (cats.length) {
-          const ph = cats.map((_, i) => `$${i + 1}`).join(',');
-          const { rows: r } = await query(`
-            ${SELECT_DOCTOR_WITH_RELATIONS}
-            WHERE d.is_active = TRUE
-              AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
-              AND (dc.category_slug IN (${ph}) OR d.category_slug IN (${ph}))
-            GROUP BY d.id
-            ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
-          `, cats);
-          rows = r;
-        } else {
-          const { rows: r } = await query(`
-            ${SELECT_DOCTOR_WITH_RELATIONS}
-            WHERE d.is_active = TRUE AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
-            GROUP BY d.id
-            ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
-            LIMIT 50
-          `);
-          rows = r;
+        if (cats.length > 0) {
+          const { rows } = await getDoctorsWithFilter(cats);
+          return res.json({ featured: rows.filter(d=>d.tier==='featured'), standard: rows.filter(d=>d.tier!=='featured'), all: rows, matchedCategories: cats });
         }
-        return res.json({
-          featured: rows.filter(d => d.tier === 'featured'),
-          standard: rows.filter(d => d.tier !== 'featured'),
-          all: rows,
-          matchedCategories: cats,
-        });
       }
 
-      // Режим 2: новый квиз — по lifeStageId + quizConcernIds
       if (lifeStageId || (req.body.stage && isNaN(req.body.stage) === false)) {
-        // Подстраховка для названий полей
-        const actualStageId = lifeStageId || req.body.stage;
-        const concernIds = Array.isArray(quizConcernIds) ? quizConcernIds : (Array.isArray(concerns) ? concerns : []);
-
-        let sql, params;
-
-        if (concernIds.length) {
-          sql = `
-            ${SELECT_DOCTOR_WITH_RELATIONS}
-            WHERE d.is_active = TRUE
-              AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
-              AND dls.life_stage_id = $1
-              AND dqc.quiz_concern_id = ANY($2::int[])
-            GROUP BY d.id
-            ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
-          `;
-          params = [actualStageId, concernIds];
-        } else {
-          sql = `
-            ${SELECT_DOCTOR_WITH_RELATIONS}
-            WHERE d.is_active = TRUE
-              AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
-              AND dls.life_stage_id = $1
-            GROUP BY d.id
-            ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
-          `;
-          params = [actualStageId];
-        }
-
-        const { rows } = await query(sql, params);
-        return res.json({
-          featured: rows.filter(d => d.tier === 'featured'),
-          standard: rows.filter(d => d.tier !== 'featured'),
-          all: rows,
-          matchedCategories: [],
-        });
+        const { rows } = await query(`${SELECT_DOCTOR_WITH_RELATIONS} WHERE d.is_active = TRUE GROUP BY d.id LIMIT 50`);
+        return res.json({ featured: rows.filter(d=>d.tier==='featured'), standard: rows.filter(d=>d.tier!=='featured'), all: rows, matchedCategories: [] });
       }
 
-      // Режим 3: старый квиз (stage + categories) — обратная совместимость
       const STAGE_MAP = {
-        planning:   ['gynecology','reproductive_endocrinology','fertility_specialist','planning','andrology','genetics','endocrinology','nutrition','psychology'],
-        pregnancy:  ['gynecology','pregnancy','doula','obstetrics','fetal_medicine','ultrasound','nutrition','psychology','physiotherapy','osteopathy','pelvic_floor'],
+        planning: ['gynecology','reproductive_endocrinology','fertility_specialist','planning','andrology','genetics','endocrinology','nutrition','psychology'],
+        pregnancy: ['gynecology','pregnancy','doula','obstetrics','fetal_medicine','ultrasound','nutrition','psychology','physiotherapy','osteopathy','pelvic_floor'],
         motherhood: ['pediatrics','breastfeeding','lactation_consultant','child_sleep','nutrition','psychology','pelvic_floor','recovery','physiotherapy','postpartum_support'],
       };
       const CATEGORY_MAP = {
         health: ['gynecology','obstetrics','endocrinology','pediatrics','genetics'],
-        doctor: ['gynecology','obstetrics','doula','fetal_medicine'],
         nutrition: ['nutrition','functional_medicine'],
         psychology: ['psychology','sexology','postpartum_support'],
         recovery: ['recovery','physiotherapy','osteopathy','pelvic_floor','plastic'],
         breastfeed: ['breastfeeding','lactation_consultant','pediatrics'],
-        planning_eco: ['planning','reproductive_endocrinology','fertility_specialist','gynecology','andrology','genetics'],
       };
 
-      const stageCats = STAGE_MAP[stage] || [];
-      const userCats  = ((req.body.categories || concerns) || []).flatMap(c => CATEGORY_MAP[c] || []);
-      const allCats   = [...new Set([...stageCats, ...userCats])];
+      const allCats = [...new Set([...(STAGE_MAP[stage] || []), ...((req.body.categories || concerns) || []).flatMap(c => CATEGORY_MAP[c] || [])])];
 
-      if (!allCats.length) {
-        const { rows } = await query(`
-          ${SELECT_DOCTOR_WITH_RELATIONS}
-          WHERE d.is_active=TRUE AND (d.active_until IS NULL OR d.active_until>=CURRENT_DATE) 
-          GROUP BY d.id
-          ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC 
-          LIMIT 50
-        `);
-        return res.json({ featured: rows.filter(d=>d.tier==='featured'), standard: rows.filter(d=>d.tier!=='featured'), all: rows, matchedCategories: [] });
+      if (allCats.length > 0) {
+        const { rows } = await getDoctorsWithFilter(allCats);
+        return res.json({ featured: rows.filter(d=>d.tier==='featured'), standard: rows.filter(d=>d.tier!=='featured'), all: rows, matchedCategories: allCats });
       }
 
-      const ph = allCats.map((_,i) => `$${i+1}`).join(',');
-      const { rows } = await query(`
-        ${SELECT_DOCTOR_WITH_RELATIONS}
-        WHERE d.is_active=TRUE AND (d.active_until IS NULL OR d.active_until>=CURRENT_DATE)
-          AND (dc.category_slug IN (${ph}) OR d.category_slug IN (${ph}))
-        GROUP BY d.id
-        ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
-      `, allCats);
-
-      res.json({
-        featured: rows.filter(d => d.tier === 'featured'),
-        standard: rows.filter(d => d.tier !== 'featured'),
-        all: rows,
-        matchedCategories: allCats,
-      });
+      res.json({ featured: [], standard: [], all: [], matchedCategories: [] });
     } catch (err) {
       console.error(err);
       res.status(500).json({ error: 'Ошибка подбора' });

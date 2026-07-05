@@ -168,3 +168,44 @@ CREATE TABLE doctor_general_categories (
     category_id INT REFERENCES general_categories(id) ON DELETE CASCADE,
     PRIMARY KEY (doctor_id, category_id)
 );
+
+CREATE TABLE IF NOT EXISTS specialization_categories ( category_slug VARCHAR(50) REFERENCES categories(slug) ON DELETE CASCADE, 
+specialization_id INTEGER REFERENCES specializations(id) ON DELETE CASCADE, 
+PRIMARY KEY (category_slug, specialization_id) );
+
+INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'gynecology', 
+id FROM specializations WHERE name ILIKE '%гинеколог%'; 
+INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'nutrition', 
+id FROM specializations WHERE name ILIKE '%нутрициолог%'; 
+INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'psychology', 
+id FROM specializations WHERE name ILIKE '%психолог%'; 
+INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'pediatrics', 
+id FROM specializations WHERE name ILIKE '%педиатр%'; 
+INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'doula', 
+id FROM specializations WHERE name ILIKE '%доула%'; 
+INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'breastfeeding', 
+id FROM specializations WHERE name ILIKE '%гв%' OR name ILIKE '%лактац%'; 
+INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'recovery', 
+id FROM specializations WHERE name ILIKE '%физиотерап%' OR name ILIKE '%остеопат%' OR name ILIKE '%тазов%'; 
+INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'plastic', 
+id FROM specializations WHERE name ILIKE '%пластичес%'; 
+INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'pregnancy', 
+id FROM specializations WHERE name ILIKE '%акушер%' OR name ILIKE '%доула%'; 
+INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'planning', 
+id FROM specializations WHERE name ILIKE '%репродукт%' OR name ILIKE '%эндокринолог%';
+-- 1. Добавляем колонку для связи
+ALTER TABLE specializations ADD COLUMN category_id INTEGER;
+
+-- 2. Делаем её ссылкой (Foreign Key) на таблицу категорий
+ALTER TABLE specializations ADD CONSTRAINT fk_spec_category 
+FOREIGN KEY (category_id) REFERENCES categories(id);
+
+-- 3. (ВАЖНО!) Заполняем данные для тех профессий, что уже есть
+-- Пример: допустим, ID категории "nutrition" = 5
+UPDATE specializations SET category_id = 5 WHERE name ILIKE '%Нутрициолог%';
+
+CREATE TABLE doctor_slugs (
+    doctor_id INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
+    slug VARCHAR(255),
+    PRIMARY KEY (doctor_id, slug)
+);

@@ -14,7 +14,8 @@ export const doctorsController = {
           COALESCE(array_agg(DISTINCT s.name) FILTER (WHERE s.name IS NOT NULL), '{}') AS specialization_names,
           COALESCE(array_agg(DISTINCT s.id) FILTER (WHERE s.id IS NOT NULL), '{}') AS specialization_ids,
           COALESCE(array_agg(DISTINCT qc.name) FILTER (WHERE qc.name IS NOT NULL), '{}') AS quiz_concern_names,
-          COALESCE(array_agg(DISTINCT qc.id) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids
+          COALESCE(array_agg(DISTINCT qc.id) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids,
+          COALESCE(array_agg(DISTINCT ds.slug) FILTER (WHERE ds.slug IS NOT NULL), '{}') AS slugs
         FROM doctors d
         LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
         LEFT JOIN categories c ON c.slug = dc.category_slug
@@ -24,6 +25,7 @@ export const doctorsController = {
         LEFT JOIN specializations s ON s.id = dsp.specialization_id
         LEFT JOIN doctor_quiz_concerns dqc ON dqc.doctor_id = d.id
         LEFT JOIN quiz_concerns qc ON qc.id = dqc.quiz_concern_id
+        LEFT JOIN doctor_slugs ds ON ds.doctor_id = d.id
         WHERE d.is_active = TRUE
           AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
       `;
@@ -63,7 +65,8 @@ export const doctorsController = {
           COALESCE(array_agg(DISTINCT s.name) FILTER (WHERE s.name IS NOT NULL), '{}') AS specialization_names,
           COALESCE(array_agg(DISTINCT s.id) FILTER (WHERE s.id IS NOT NULL), '{}') AS specialization_ids,
           COALESCE(array_agg(DISTINCT qc.name) FILTER (WHERE qc.name IS NOT NULL), '{}') AS quiz_concern_names,
-          COALESCE(array_agg(DISTINCT qc.id) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids
+          COALESCE(array_agg(DISTINCT qc.id) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids,
+          COALESCE(array_agg(DISTINCT ds.slug) FILTER (WHERE ds.slug IS NOT NULL), '{}') AS slugs
         FROM doctors d
         LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
         LEFT JOIN categories c ON c.slug = dc.category_slug
@@ -73,6 +76,7 @@ export const doctorsController = {
         LEFT JOIN specializations s ON s.id = dsp.specialization_id
         LEFT JOIN doctor_quiz_concerns dqc ON dqc.doctor_id = d.id
         LEFT JOIN quiz_concerns qc ON qc.id = dqc.quiz_concern_id
+        LEFT JOIN doctor_slugs ds ON ds.doctor_id = d.id
         WHERE d.id = $1 AND d.is_active = TRUE
         GROUP BY d.id
       `, [req.params.id]);
@@ -97,11 +101,13 @@ export const doctorsController = {
 
   async create(req, res) {
     try {
+      console.log("BODY:");
+      console.log(req.body);
       const {
         name, specialization, degree, experience, photo_url, about,
         helps, diagnostics, education, price, category_slug,
         category_slugs, tier, active_until, is_active,
-        life_stage_ids, specialization_ids, quiz_concern_ids,
+        life_stage_ids, specialization_ids, quiz_concern_ids, slugs, 
       } = req.body;
 
       const { rows } = await query(
@@ -116,7 +122,26 @@ export const doctorsController = {
       );
       const doctor = rows[0];
 
-      await _setRelations(doctor.id, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids);
+      console.log({
+        category_slugs,
+        life_stage_ids,
+        specialization_ids,
+        quiz_concern_ids
+      });
+
+      console.log("CALL _setRelations");
+
+      await _setRelations(
+        doctor.id,
+        category_slugs,
+        life_stage_ids,
+        specialization_ids,
+        quiz_concern_ids,
+        slugs
+      );
+
+      console.log("DONE _setRelations");
+      
       res.json({ doctor });
     } catch (err) {
       console.error(err);
@@ -130,7 +155,7 @@ export const doctorsController = {
         name, specialization, degree, experience, photo_url, about,
         helps, diagnostics, education, price, category_slug,
         category_slugs, tier, active_until, is_active,
-        life_stage_ids, specialization_ids, quiz_concern_ids,
+        life_stage_ids, specialization_ids, quiz_concern_ids, slugs,
       } = req.body;
 
       const { rows } = await query(
@@ -148,7 +173,7 @@ export const doctorsController = {
       );
       if (!rows.length) return res.status(404).json({ error: 'Врач не найден' });
 
-      await _setRelations(req.params.id, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids);
+      await _setRelations(req.params.id, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids, slugs);
       res.json({ doctor: rows[0] });
     } catch (err) {
       console.error(err);
@@ -167,8 +192,16 @@ export const doctorsController = {
 };
 
 // Вынесли функцию из объекта контроллера наружу, исправив скобки
-async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializationIds, quizConcernIds) {
+async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializationIds, quizConcernIds, slugs) {
+  console.log("SET RELATIONS", {
+    doctorId,
+    categorySlugs,
+    lifeStageIds,
+    specializationIds,
+    quizConcernIds
+  });
   if (Array.isArray(categorySlugs)) {
+    console.log("CATEGORY INSERT", categorySlugs);
     await query('DELETE FROM doctor_categories WHERE doctor_id = $1', [doctorId]);
     for (const slug of categorySlugs) {
       await query(
@@ -179,6 +212,7 @@ async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializati
   }
 
   if (Array.isArray(lifeStageIds)) {
+    console.log("LIFE INSERT", lifeStageIds);
     await query('DELETE FROM doctor_life_stages WHERE doctor_id = $1', [doctorId]);
     for (const id of lifeStageIds) {
       await query(
@@ -189,6 +223,7 @@ async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializati
   }
 
   if (Array.isArray(specializationIds)) {
+    console.log("SPEC INSERT", specializationIds);
     await query('DELETE FROM doctor_specializations WHERE doctor_id = $1', [doctorId]);
     for (const id of specializationIds) {
       await query(
@@ -198,7 +233,19 @@ async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializati
     }
   }
 
+  if (Array.isArray(slugs)) {
+    console.log("SLUG INSERT", slugs);
+    await query('DELETE FROM doctor_slugs WHERE doctor_id = $1', [doctorId]);
+    for (const slug of slugs) {
+      await query(
+        'INSERT INTO doctor_slugs (doctor_id, slug) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [doctorId, slug]
+      );
+    }
+  }
+
   if (Array.isArray(quizConcernIds)) {
+    console.log("QUIZ INSERT", quizConcernIds);
     await query('DELETE FROM doctor_quiz_concerns WHERE doctor_id = $1', [doctorId]);
     for (const id of quizConcernIds) {
       await query(
