@@ -8,6 +8,8 @@ import { reviewsController }    from '../controllers/reviewsController.js';
 import { productsController }   from '../controllers/productsController.js';
 import { dictionaryController } from '../controllers/dictionaryController.js';
 import { adminAuth }            from '../middleware/adminAuth.js';
+import { professionsController } from '../controllers/professionsController.js';
+
 import {
   validateLead, validateLeadStatus,
   validateDoctor, validateArticle, validateReview,
@@ -74,5 +76,11 @@ router.post('/admin/dictionary/specializations',   adminAuth, dictionaryControll
 router.delete('/admin/dictionary/specializations/:id', adminAuth, dictionaryController.deleteSpecialization);
 router.post('/admin/dictionary/quiz-concerns',     adminAuth, dictionaryController.createQuizConcern);
 router.delete('/admin/dictionary/quiz-concerns/:id',   adminAuth, dictionaryController.deleteQuizConcern);
+
+router.get('/dictionary/professions', professionsController.getAll);
+router.get('/dictionary/professions/:id', professionsController.getById);
+router.post('/admin/professions', professionsController.create);
+router.put('/admin/professions/:id/mappings', professionsController.setMappings);
+router.delete('/admin/professions/:id', professionsController.remove);
 
 export default router;

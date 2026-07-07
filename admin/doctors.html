@@ -18,6 +18,7 @@
     .checkbox-item { display:flex; align-items:center; gap:8px; font-size:13px; color:#3D2B1F; cursor:pointer; }
     .checkbox-item input { accent-color:#8B6F5E; width:16px; height:16px; cursor:pointer; }
     .section-label { font-size:11px; font-weight:700; color:#A89080; text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; }
+    .hint { font-size:11px; color:#A89080; margin-top:6px; line-height:1.4; }
   </style>
 </head>
 <body>
@@ -38,8 +39,8 @@
         <table>
           <thead>
             <tr>
-              <th>Фото</th><th>Имя</th><th>Специализация</th>
-              <th>Этапы</th><th>Slug</th><th>Тариф</th><th>Статус</th><th>Действия</th>
+              <th>Фото</th><th>Имя</th><th>Профессии</th>
+              <th>Этапы</th><th>Тариф</th><th>Статус</th><th>Действия</th>
             </tr>
           </thead>
           <tbody id="doctors-tbody"></tbody>
@@ -112,27 +113,12 @@
 
       <div class="form-group" style="grid-column:1/-1">
         <div class="section-label">На каком этапе поможет</div>
-        <div class="checkbox-group" id="life-stages-checkboxes">
-          </div>
+        <div class="checkbox-group" id="life-stages-checkboxes"></div>
+        <div class="hint">Информационная метка на карточке врача. В подборе (матчинге) не участвует.</div>
       </div>
 
       <div class="form-group" style="grid-column:1/-1">
-        <div class="section-label">Категории (Тематические разделы)</div>
-        <div class="tags-input" id="categories-tags"></div>
-        <div class="tags-add-row">
-          <select id="category-select" class="form-input" style="flex:1;margin:0;">
-            <option value="">Выбрать существующую...</option>
-          </select>
-          <button onclick="addCategoryFromSelect()">Добавить</button>
-        </div>
-        <div class="tags-add-row" style="margin-top:4px;">
-          <input id="category-new-input" type="text" placeholder="Или создать новую категорию..." />
-          <button onclick="addCategoryNew()">+ Создать</button>
-        </div>
-      </div>
-
-      <div class="form-group" style="grid-column:1/-1">
-        <div class="section-label">Профессии / Специальности</div>
+        <div class="section-label">Профессии / Специальности *</div>
         <div class="tags-input" id="specializations-tags"></div>
         <div class="tags-add-row">
           <select id="spec-select" class="form-input" style="flex:1;margin:0;">
@@ -144,36 +130,10 @@
           <input type="text" id="spec-new-input" placeholder="Или написать новую..." />
           <button onclick="addSpecNew()">+ Создать</button>
         </div>
-      </div>
-
-      <div class="form-group" style="grid-column:1/-1">
-        <div class="section-label">SLUG (Технические ключи)</div>
-        <div class="tags-input" id="slugs-tags"></div>
-        <div class="tags-add-row">
-          <select id="slug-select" class="form-input" style="flex:1;margin:0;">
-            <option value="">Выбрать из существующих...</option>
-          </select>
-          <button onclick="addSlugFromSelect()">Добавить</button>
-        </div>
-        <div class="tags-add-row" style="margin-top:4px;">
-          <input type="text" id="slug-new-input" placeholder="Или создать новый slug..." />
-          <button onclick="addSlugNew()">+ Создать</button>
-        </div>
-      </div>
-     
-
-      <div class="form-group" style="grid-column:1/-1">
-        <div class="section-label">Что важно — варианты ответа квиза</div>
-        <div class="tags-input" id="concerns-tags"></div>
-        <div class="tags-add-row">
-          <select id="concern-select" class="form-input" style="flex:1;margin:0;">
-            <option value="">Выбрать из существующих...</option>
-          </select>
-          <button onclick="addConcernFromSelect()">Добавить</button>
-        </div>
-        <div class="tags-add-row" style="margin-top:4px;">
-          <input type="text" id="concern-new-input" placeholder="Или написать новый вариант..." />
-          <button onclick="addConcernNew()">+ Создать</button>
+        <div class="hint">
+          Категории и варианты ответов квиза настраиваются не здесь, а на странице
+          <a href="professions.html" style="color:#8B6F5E;">«Профессии»</a> — один раз на профессию,
+          и это автоматически применяется ко всем врачам с этой профессией.
         </div>
       </div>
 
@@ -188,32 +148,21 @@ import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
 if (!guardAdmin()) throw new Error('not auth');
 document.getElementById('sidebar').innerHTML = sidebarHTML('doctors');
 
-// Состояние выбранных элементов (Исправление №2)
-let selectedCategories = []; // [{slug, name}]
-let selectedSpecs    = []; // [{id, name}]
-let selectedConcerns = []; // [{id, name}]
+let selectedSpecs = []; // [{id, name}]
 
-let allCategories = [];
-let allSpecs    = [];
-let allConcerns = [];
+let allSpecs = [];
 let allLifeStages = [];
 
 // ── Загрузка справочников ────────────────────────────────────────
 async function loadDictionaries() {
-  // Запрашиваем 4 справочника параллельно (Исправление №3)
-  const [lsData, catData, spData, qcData] = await Promise.all([
+  const [lsData, spData] = await Promise.all([
     adminApi.req('GET', '/dictionary/life-stages'),
-    adminApi.req('GET', '/dictionary/categories'),
-    adminApi.req('GET', '/dictionary/specializations'),
-    adminApi.req('GET', '/dictionary/quiz-concerns'),
+    adminApi.req('GET', '/dictionary/professions'),
   ]);
 
   allLifeStages = lsData?.life_stages || [];
-  allCategories = catData?.categories || [];
   allSpecs      = spData?.specializations || [];
-  allConcerns   = qcData?.quiz_concerns || [];
 
-  // Рендер чекбоксов этапов
   document.getElementById('life-stages-checkboxes').innerHTML = allLifeStages.map(ls => `
     <label class="checkbox-item">
       <input type="checkbox" name="life_stage" value="${ls.id}" />
@@ -221,20 +170,9 @@ async function loadDictionaries() {
     </label>
   `).join('');
 
-  // Заполняем select категорий (Исправление №4)
-  const catSel = document.getElementById('category-select');
-  catSel.innerHTML = '<option value="">Выбрать существующую...</option>' +
-    allCategories.map(c => `<option value="${c.slug}" data-name="${c.name}">${c.name}</option>`).join('');
-
-  // Заполняем select профессий
   const specSel = document.getElementById('spec-select');
   specSel.innerHTML = '<option value="">Выбрать из существующих...</option>' +
     allSpecs.map(s => `<option value="${s.id}" data-name="${s.name}">${s.name}</option>`).join('');
-
-  // Заполняем select квиза
-  const concSel = document.getElementById('concern-select');
-  concSel.innerHTML = '<option value="">Выбрать из существующих...</option>' +
-    allConcerns.map(c => `<option value="${c.id}" data-name="${c.name}">${c.name}</option>`).join('');
 }
 
 // ── Рендер тегов ────────────────────────────────────────────────
@@ -244,42 +182,6 @@ window.renderTags = function(containerId, items, removeCallback) {
     <span class="tag">${item.name}<button onclick="${removeCallback}(${i})" title="Удалить">✕</button></span>
   `).join('');
 }
-
-// ── Категории (Исправление №5) ───────────────────────────────────
-window.addCategoryFromSelect = () => {
-  const sel = document.getElementById('category-select');
-  const slug = sel.value;
-  const name = sel.selectedOptions[0]?.dataset.name;
-  if (!slug || !name) return;
-  if (!selectedCategories.find(c => c.slug === slug)) {
-    selectedCategories.push({ slug, name });
-    renderTags('categories-tags', selectedCategories, 'removeCategory');
-  }
-  sel.value = '';
-};
-
-window.removeCategory = (i) => {
-  selectedCategories.splice(i, 1);
-  renderTags('categories-tags', selectedCategories, 'removeCategory');
-};
-
-window.addCategoryNew = async () => {
-  const input = document.getElementById('category-new-input');
-  const name  = input.value.trim();
-  if (!name) return;
-  const res = await adminApi.req('POST', '/admin/dictionary/categories', { name });
-  if (res?.category) {
-    const c = res.category;
-    allCategories.push(c);
-    document.getElementById('category-select').innerHTML +=
-      `<option value="${c.slug}" data-name="${c.name}">${c.name}</option>`;
-    if (!selectedCategories.find(x => x.slug === c.slug)) {
-      selectedCategories.push({ slug: c.slug, name: c.name });
-      renderTags('categories-tags', selectedCategories, 'removeCategory');
-    }
-    input.value = '';
-  }
-};
 
 // ── Профессии ────────────────────────────────────────────────────
 window.addSpecFromSelect = () => {
@@ -298,7 +200,7 @@ window.addSpecNew = async () => {
   const input = document.getElementById('spec-new-input');
   const name  = input.value.trim();
   if (!name) return;
-  const res = await adminApi.req('POST', '/admin/dictionary/specializations', { name });
+  const res = await adminApi.req('POST', '/admin/professions', { name });
   if (res?.specialization) {
     const s = res.specialization;
     allSpecs.push(s);
@@ -315,82 +217,6 @@ window.addSpecNew = async () => {
 window.removeSpec = (i) => {
   selectedSpecs.splice(i, 1);
   renderTags('specializations-tags', selectedSpecs, 'removeSpec');
-};
-
-//--------SLUG-----------
-
-// Состояние (добавь к остальным переменным в начале скрипта)
-let selectedSlugs = []; 
-let allSlugs = []; // Если загружаешь список с сервера
-
-// ── Логика SLUG ──────────────────────────────────────────────────
-
-window.addSlugFromSelect = () => {
-  const sel = document.getElementById('slug-select');
-  const slugValue = sel.value;
-  if (!slugValue) return;
-  
-  if (!selectedSlugs.find(s => s.name === slugValue)) {
-    selectedSlugs.push({ name: slugValue }); // В данном случае slug и есть name
-    renderTags('slugs-tags', selectedSlugs, 'removeSlug');
-  }
-  sel.value = '';
-};
-
-window.addSlugNew = async () => {
-  const input = document.getElementById('slug-new-input');
-  const slugValue = input.value.trim().toLowerCase(); // Slug всегда в нижнем регистре
-  if (!slugValue) return;
-
-  // Если нужно сохранять на сервер сразу:
-  // const res = await adminApi.req('POST', '/admin/dictionary/slugs', { name: slugValue });
-  
-  if (!selectedSlugs.find(s => s.name === slugValue)) {
-    selectedSlugs.push({ name: slugValue });
-    renderTags('slugs-tags', selectedSlugs, 'removeSlug');
-  }
-  input.value = '';
-};
-
-window.removeSlug = (i) => {
-  selectedSlugs.splice(i, 1);
-  renderTags('slugs-tags', selectedSlugs, 'removeSlug');
-};
-
-// ── Квиз-варианты ────────────────────────────────────────────────
-window.addConcernFromSelect = () => {
-  const sel  = document.getElementById('concern-select');
-  const id   = parseInt(sel.value);
-  const name = sel.selectedOptions[0]?.dataset.name;
-  if (!id || !name) return;
-  if (!selectedConcerns.find(c => c.id === id)) {
-    selectedConcerns.push({ id, name });
-    renderTags('concerns-tags', selectedConcerns, 'removeConcern');
-  }
-  sel.value = '';
-};
-
-window.addConcernNew = async () => {
-  const input = document.getElementById('concern-new-input');
-  const name  = input.value.trim();
-  if (!name) return;
-  const res = await adminApi.req('POST', '/admin/dictionary/quiz-concerns', { name });
-  if (res?.quiz_concern) {
-    const c = res.quiz_concern;
-    allConcerns.push(c);
-    document.getElementById('concern-select').innerHTML +=
-      `<option value="${c.id}" data-name="${c.name}">${c.name}</option>`;
-    if (!selectedConcerns.find(x => x.id === c.id)) {
-      selectedConcerns.push({ id: c.id, name: c.name });
-      renderTags('concerns-tags', selectedConcerns, 'removeConcern');
-    }
-    input.value = '';
-  }
-};
-
-window.removeConcern = (i) => {
-  selectedConcerns.splice(i, 1);
-  renderTags('concerns-tags', selectedConcerns, 'removeConcern');
 };
 
 // ── Таблица врачей ───────────────────────────────────────────────
@@ -413,9 +239,8 @@ async function load() {
         : '<div style="width:40px;height:40px;border-radius:50%;background:#F0E8DF;display:flex;align-items:center;justify-content:center;font-size:18px;">👩‍⚕️</div>'
       }</td>
       <td><b>${d.name}</b></td>
-      <td>${d.specialization || '—'}</td>
+      <td style="font-size:12px;">${(d.specialization_names || []).filter(Boolean).join(', ') || '—'}</td>
       <td style="font-size:12px;color:#A89080;">${(d.life_stage_names || []).filter(Boolean).join(', ') || '—'}</td>
-      <td style="font-size:11px;color:#A89080;">${(d.slugs || []).filter(Boolean).join(', ') || '—'}</td>
       <td><span class="badge ${d.tier === 'featured' ? 'badge-featured' : 'badge-standard'}">
         ${d.tier === 'featured' ? '⭐ Featured' : 'Standard'}
       </span></td>
@@ -436,24 +261,16 @@ function clearForm() {
   ['d-name','d-degree','d-price','d-exp','d-photo','d-about','d-helps','d-diag','d-edu'].forEach(
     id => document.getElementById(id).value = ''
   );
-  document.getElementById('d-spec').value = 'Врач'; // Значение по умолчанию
+  document.getElementById('d-spec').value = 'Врач';
   document.getElementById('d-tier').value = 'standard';
   document.getElementById('d-active-until').value = '';
   document.getElementById('d-id').value = '';
   document.getElementById('modal-error').textContent = '';
-  
-  // Сбрасываем чекбоксы
+
   document.querySelectorAll('input[name="life_stage"]').forEach(cb => cb.checked = false);
-  
-  // Сбрасываем теги (Исправление №6)
-  selectedCategories = [];
-  selectedSpecs    = [];
-  selectedSlugs = [];
-  selectedConcerns = [];
-  renderTags('categories-tags', selectedCategories, 'removeCategory');
+
+  selectedSpecs = [];
   renderTags('specializations-tags', selectedSpecs, 'removeSpec');
-  renderTags('concerns-tags', selectedConcerns, 'removeConcern');
-  renderTags('slugs-tags', selectedSlugs, 'removeSlug');
 }
 
 window.openAddModal = () => {
@@ -480,7 +297,6 @@ window.openEditModal = (d) => {
   document.getElementById('d-active-until').value = d.active_until
     ? new Date(d.active_until).toISOString().split('T')[0] : '';
 
-  // Проставляем чекбоксы этапов жизни
   if (Array.isArray(d.life_stage_ids)) {
     d.life_stage_ids.forEach(id => {
       const cb = document.querySelector(`input[name="life_stage"][value="${id}"]`);
@@ -488,16 +304,6 @@ window.openEditModal = (d) => {
     });
   }
 
-  // Восстанавливаем сохраненные категории из бэкенда (Исправление №8)
-  if (Array.isArray(d.category_slugs) && d.category_slugs.length > 0) {
-    selectedCategories = d.category_slugs.map((slug, index) => {
-      const name = d.category_names?.[index] || slug;
-      return { slug, name };
-    });
-    renderTags('categories-tags', selectedCategories, 'removeCategory');
-  }
-
-  // Восстанавливаем сохраненные профессии
   if (Array.isArray(d.specialization_ids) && d.specialization_ids.length > 0) {
     selectedSpecs = d.specialization_ids.map((id, index) => {
       const name = d.specialization_names?.[index] || 'Профессия';
@@ -506,46 +312,30 @@ window.openEditModal = (d) => {
     renderTags('specializations-tags', selectedSpecs, 'removeSpec');
   }
 
-  // Пример, если у тебя массив слагов приходит в объекте d
-  if (Array.isArray(d.slugs)) {
-    selectedSlugs = d.slugs.map(s => ({ name: s }));
-    renderTags('slugs-tags', selectedSlugs, 'removeSlug');
-  }
-
-  // Восстанавливаем сохраненные варианты ответа квиза
-  if (Array.isArray(d.quiz_concern_ids) && d.quiz_concern_ids.length > 0) {
-    selectedConcerns = d.quiz_concern_ids.map((id, index) => {
-      const name = d.quiz_concern_names?.[index] || 'Вариант';
-      return { id: parseInt(id), name };
-    });
-    renderTags('concerns-tags', selectedConcerns, 'removeConcern');
-  }
-
   document.getElementById('doctor-modal').classList.add('active');
 };
 
 window.closeModal = () => document.getElementById('doctor-modal').classList.remove('active');
 
 window.saveDoctor = async () => {
-  alert("SAVE CLICK");
-
-  console.log("CREATE DOCTOR");
   const name = document.getElementById('d-name').value.trim();
   if (!name) {
     document.getElementById('modal-error').textContent = 'ФИО обязательно';
+    return;
+  }
+  if (!selectedSpecs.length) {
+    document.getElementById('modal-error').textContent = 'Выберите хотя бы одну профессию';
     return;
   }
 
   const helpsRaw = document.getElementById('d-helps').value;
   const helps    = helpsRaw ? helpsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
 
-  // Собираем выбранные этапы
   const lifeStageIds = Array.from(document.querySelectorAll('input[name="life_stage"]:checked'))
     .map(cb => parseInt(cb.value));
 
-  // Формируем payload для отправки (Исправление №7)
   const payload = {
-    name, 
+    name,
     specialization: document.getElementById('d-spec').value,
     degree:          document.getElementById('d-degree').value.trim() || null,
     price:           document.getElementById('d-price').value.trim() || null,
@@ -558,21 +348,15 @@ window.saveDoctor = async () => {
     tier:            document.getElementById('d-tier').value,
     active_until:    document.getElementById('d-active-until').value || null,
     is_active:       true,
-    category_slugs:  selectedCategories.map(c => c.slug).filter(slug => slug && slug !== '--'), // Передаем слаги категорий бэкенду
     life_stage_ids:  lifeStageIds,
-    specialization_ids:   selectedSpecs.map(s => s.id),
-    quiz_concern_ids:     selectedConcerns.map(c => c.id),
-    slugs:           selectedSlugs.map(s => s.name),
+    specialization_ids: selectedSpecs.map(s => s.id),
   };
 
   const editId = document.getElementById('d-id').value;
-  console.log(payload);
 
   const res = editId
     ? await adminApi.updateDoctor(editId, payload)
     : await adminApi.createDoctor(payload);
-
-    console.log(res);
 
   if (res?.doctor) { closeModal(); load(); }
   else document.getElementById('modal-error').textContent = res?.error || 'Ошибка сохранения';
@@ -584,7 +368,6 @@ window.deleteDoctor = async (id) => {
   load();
 };
 
-// ── Старт ────────────────────────────────────────────────────────
 await loadDictionaries();
 load();
 </script>

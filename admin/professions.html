@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Профессии — Админка</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+  <style>
+    .checkbox-group { display:flex; flex-direction:column; gap:8px; max-height:220px; overflow-y:auto; border:1px solid #E8D5C0; border-radius:10px; padding:12px; background:#fff; }
+    .checkbox-item { display:flex; align-items:center; gap:8px; font-size:13px; color:#3D2B1F; cursor:pointer; }
+    .checkbox-item input { accent-color:#8B6F5E; width:16px; height:16px; cursor:pointer; }
+    .section-label { font-size:11px; font-weight:700; color:#A89080; text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; }
+    .add-row { display:flex; gap:8px; margin-bottom:20px; }
+    .add-row input { flex:1; border:1px solid #E8D5C0; border-radius:8px; padding:10px 12px; font-size:14px; font-family:inherit; }
+    .add-row button { background:#8B6F5E; color:#fff; border:none; border-radius:8px; padding:10px 18px; font-size:13px; cursor:pointer; white-space:nowrap; }
+    .add-row button:hover { background:#6B5040; }
+    .inline-add-row { display:flex; gap:8px; margin-top:8px; }
+    .inline-add-row input { flex:1; border:1px solid #E8D5C0; border-radius:8px; padding:7px 10px; font-size:13px; font-family:inherit; }
+    .inline-add-row button { background:#8B6F5E; color:#fff; border:none; border-radius:8px; padding:7px 14px; font-size:12px; cursor:pointer; white-space:nowrap; }
+    .inline-add-row button:hover { background:#6B5040; }
+    .prof-badges { font-size:11px; color:#A89080; }
+    .prof-badges b { color:#3D2B1F; }
+  </style>
+</head>
+<body>
+<div class="admin-layout">
+  <div class="sidebar" id="sidebar"></div>
+  <div class="main-content">
+    <div class="page-header">
+      <div class="page-title">Профессии</div>
+      <div class="page-subtitle">
+        Настройте, какие категории и варианты ответа квиза относятся к каждой профессии.
+        Это определяет, каких врачей найдёт пользователь по кнопке категории или по квизу.
+      </div>
+    </div>
+
+    <div class="table-card">
+      <div class="add-row">
+        <input id="new-prof-name" type="text" placeholder="Название новой профессии, например Гинеколог" />
+        <button onclick="createProfession()">+ Создать профессию</button>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Профессия</th><th>Категории</th><th>Что важно (квиз)</th><th>Действия</th>
+            </tr>
+          </thead>
+          <tbody id="professions-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="prof-modal">
+  <div class="modal" style="max-height:92vh;overflow-y:auto;max-width:640px;">
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <div class="modal-title" id="modal-title">Настройка профессии</div>
+    <div id="modal-error" class="error-msg"></div>
+    <input type="hidden" id="p-id" />
+
+    <div class="form-group" style="grid-column:1/-1">
+      <div class="section-label">Категории (тематические разделы)</div>
+      <div class="checkbox-group" id="categories-checkboxes"></div>
+      <div class="inline-add-row">
+        <input id="category-new-input" type="text" placeholder="Новая категория, например «Гормональный фон»..." />
+        <button onclick="addCategoryNew()">+ Создать</button>
+      </div>
+    </div>
+
+    <div class="form-group" style="grid-column:1/-1;margin-top:16px;">
+      <div class="section-label">Что важно — варианты ответа квиза</div>
+      <div class="checkbox-group" id="concerns-checkboxes"></div>
+      <div class="inline-add-row">
+        <input id="concern-new-input" type="text" placeholder="Новый вариант, например «Проверить гормональный фон»..." />
+        <button onclick="addConcernNew()">+ Создать</button>
+      </div>
+    </div>
+
+    <button class="btn-primary" style="margin-top:16px;" onclick="saveMappings()">Сохранить</button>
+  </div>
+</div>
+
+<script type="module">
+import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
+if (!guardAdmin()) throw new Error('not auth');
+document.getElementById('sidebar').innerHTML = sidebarHTML('professions');
+
+let allCategories = [];
+let allConcerns   = [];
+let allProfessions = [];
+
+async function loadDictionaries() {
+  const [catData, qcData] = await Promise.all([
+    adminApi.getCategories(),
+    adminApi.getQuizConcerns(),
+  ]);
+  allCategories = catData?.categories || [];
+  allConcerns   = qcData?.quiz_concerns || [];
+}
+
+function renderCategoriesCheckboxes(selectedSlugs) {
+  const selected = new Set((selectedSlugs || []).filter(Boolean));
+  document.getElementById('categories-checkboxes').innerHTML = allCategories.map(c => `
+    <label class="checkbox-item">
+      <input type="checkbox" name="category" value="${c.slug}" ${selected.has(c.slug) ? 'checked' : ''} />
+      ${c.name}
+    </label>
+  `).join('');
+}
+
+function renderConcernsCheckboxes(selectedIds) {
+  const selected = new Set((selectedIds || []).filter(Boolean).map(String));
+  document.getElementById('concerns-checkboxes').innerHTML = allConcerns.map(c => `
+    <label class="checkbox-item">
+      <input type="checkbox" name="concern" value="${c.id}" ${selected.has(String(c.id)) ? 'checked' : ''} />
+      ${c.name}
+    </label>
+  `).join('');
+}
+
+async function load() {
+  const data = await adminApi.getProfessions();
+  allProfessions = data?.specializations || [];
+
+  const tbody = document.getElementById('professions-tbody');
+  if (!allProfessions.length) {
+    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:#A89080;padding:32px;">Профессий пока нет</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = allProfessions.map(p => `
+    <tr>
+      <td><b>${p.name}</b></td>
+      <td class="prof-badges">${(p.category_names || []).filter(Boolean).join(', ') || '—'}</td>
+      <td class="prof-badges">${(p.quiz_concern_names || []).filter(Boolean).join(', ') || '—'}</td>
+      <td><button class="btn-edit" onclick='openEditModal(${JSON.stringify(p).replace(/'/g,"&#39;")})'>Настроить</button></td>
+    </tr>
+  `).join('');
+}
+
+window.createProfession = async () => {
+  const input = document.getElementById('new-prof-name');
+  const name = input.value.trim();
+  if (!name) return;
+  const res = await adminApi.createProfession({ name });
+  if (res?.specialization) {
+    input.value = '';
+    load();
+  }
+};
+
+window.openEditModal = (p) => {
+  document.getElementById('modal-error').textContent = '';
+  document.getElementById('p-id').value = p.id;
+  document.getElementById('modal-title').textContent = `Настройка: ${p.name}`;
+
+  renderCategoriesCheckboxes(p.category_slugs);
+  renderConcernsCheckboxes(p.quiz_concern_ids);
+
+  document.getElementById('category-new-input').value = '';
+  document.getElementById('concern-new-input').value = '';
+
+  document.getElementById('prof-modal').classList.add('active');
+};
+
+window.closeModal = () => document.getElementById('prof-modal').classList.remove('active');
+
+// ── Создание новой категории прямо из окна настройки профессии ──
+// Сохраняется в общий справочник categories (доступна для всех профессий дальше)
+// и сразу отмечается выбранной для текущей профессии.
+window.addCategoryNew = async () => {
+  const input = document.getElementById('category-new-input');
+  const name = input.value.trim();
+  if (!name) return;
+
+  const res = await adminApi.createCategory({ name });
+  if (res?.category) {
+    const c = res.category;
+    if (!allCategories.find(x => x.slug === c.slug)) allCategories.push(c);
+
+    const currentlyChecked = Array.from(document.querySelectorAll('input[name="category"]:checked')).map(cb => cb.value);
+    renderCategoriesCheckboxes([...currentlyChecked, c.slug]);
+    input.value = '';
+  } else {
+    document.getElementById('modal-error').textContent = res?.error || 'Не удалось создать категорию';
+  }
+};
+
+// ── Создание нового варианта квиза («что важно») ──
+// Сохраняется в общий справочник quiz_concerns и сразу отмечается выбранным.
+window.addConcernNew = async () => {
+  const input = document.getElementById('concern-new-input');
+  const name = input.value.trim();
+  if (!name) return;
+
+  const res = await adminApi.createQuizConcern({ name });
+  if (res?.quiz_concern) {
+    const c = res.quiz_concern;
+    if (!allConcerns.find(x => x.id === c.id)) allConcerns.push(c);
+
+    const currentlyChecked = Array.from(document.querySelectorAll('input[name="concern"]:checked')).map(cb => parseInt(cb.value));
+    renderConcernsCheckboxes([...currentlyChecked, c.id]);
+    input.value = '';
+  } else {
+    document.getElementById('modal-error').textContent = res?.error || 'Не удалось создать вариант';
+  }
+};
+
+window.saveMappings = async () => {
+  const id = document.getElementById('p-id').value;
+
+  const category_slugs = Array.from(document.querySelectorAll('input[name="category"]:checked'))
+    .map(cb => cb.value);
+  const quiz_concern_ids = Array.from(document.querySelectorAll('input[name="concern"]:checked'))
+    .map(cb => parseInt(cb.value));
+
+  const res = await adminApi.setProfessionMappings(id, { category_slugs, quiz_concern_ids });
+
+  if (res?.specialization) { closeModal(); load(); }
+  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка сохранения';
+};
+
+await loadDictionaries();
+await load();
+</script>
+</body>
+</html>

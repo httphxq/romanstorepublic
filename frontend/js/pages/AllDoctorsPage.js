@@ -3,62 +3,29 @@ import { DoctorCard } from '../components/DoctorCard.js';
 import { FeaturedCarousel } from '../components/FeaturedCarousel.js';
 import { FadeInObserver } from '../components/FadeInObserver.js';
 
-const LABELS = {
-  gynecology:    'Гинекологи',
-  nutrition:     'Нутрициологи',
-  psychology:    'Психологи',
-  pediatrics:    'Педиатры',
-  doula:         'Доулы',
-  planning:      'Планирование / ЭКО',
-  pregnancy:     'Беременность',
-  recovery:      'Восстановление',
-  breastfeeding: 'Грудное вскармливание',
-  plastic:       'Пластика',
-  reproductive_endocrinology: 'Репродуктологи',
-  fertility_specialist: 'Специалисты по фертильности',
-  andrology:     'Андрологи',
-  genetics:      'Генетики',
-  endocrinology: 'Эндокринологи',
-  obstetrics:    'Акушеры',
-  fetal_medicine:'Пренатальная диагностика',
-  physiotherapy: 'Физиотерапевты',
-  osteopathy:    'Остеопаты',
-  pelvic_floor:  'Тазовое дно',
-  lactation_consultant: 'Консультанты по лактации',
-  child_sleep:   'Сон ребёнка',
-  postpartum_support: 'Поддержка после родов',
-  speech_therapy:'Логопеды',
-  pediatric_neurology: 'Детские неврологи',
-  sexology:      'Сексологи',
-  hematology:    'Гематологи',
-  functional_medicine: 'Функциональная медицина',
-  ultrasound:    'УЗИ специалисты',
-  lactation_prep:'Подготовка к ГВ',
-  childbirth_education: 'Подготовка к родам',
-};
-
 let allDoctors = [];
-let currentCategory = '';
+let currentProfessionId = '';
 let carousel = null;
+const professionNamesMap = new Map();
 
-// Все категории врача
-function getDoctorCategories(d) {
-  const fromArray = Array.isArray(d.category_slugs) ? d.category_slugs : [];
-  const fromSlug  = d.category_slug ? [d.category_slug] : [];
-  return [...new Set([...fromArray, ...fromSlug])];
+// Все профессии врача (id как строки, чтобы сравнивать было проще)
+function getDoctorProfessionIds(d) {
+  return Array.isArray(d.specialization_ids)
+    ? d.specialization_ids.filter(Boolean).map(String)
+    : [];
 }
 
-function doctorMatchesCategory(d, cat) {
-  return getDoctorCategories(d).includes(cat);
+function doctorMatchesProfession(d, profId) {
+  return getDoctorProfessionIds(d).includes(profId);
 }
 
 function renderFeatured(doctors) {
   const container = document.getElementById('featured-doctors');
   if (!container) return;
 
-  // Featured врачи текущей категории (или все featured если категория не выбрана)
-  const featured = currentCategory
-    ? doctors.filter(d => d.tier === 'featured' && doctorMatchesCategory(d, currentCategory))
+  // Featured врачи текущей профессии (или все featured если профессия не выбрана)
+  const featured = currentProfessionId
+    ? doctors.filter(d => d.tier === 'featured' && doctorMatchesProfession(d, currentProfessionId))
     : doctors.filter(d => d.tier === 'featured');
 
   const list = featured.length ? featured : [];
@@ -79,9 +46,9 @@ function renderAll(doctors) {
   const container = document.getElementById('all-doctors-list');
   if (!container) return;
 
-  // Стандартные врачи (не featured) текущей категории
-  const filtered = currentCategory
-    ? doctors.filter(d => d.tier !== 'featured' && doctorMatchesCategory(d, currentCategory))
+  // Стандартные врачи (не featured) текущей профессии
+  const filtered = currentProfessionId
+    ? doctors.filter(d => d.tier !== 'featured' && doctorMatchesProfession(d, currentProfessionId))
     : doctors.filter(d => d.tier !== 'featured');
 
   container.innerHTML = filtered.length
@@ -95,14 +62,14 @@ function renderAll(doctors) {
   });
 }
 
-function renderTabs(categories) {
+function renderTabs(professionIds) {
   // Верхние вкладки (над featured)
   const topTabs = document.getElementById('all-doctors-category-tabs');
   if (topTabs) {
     topTabs.innerHTML = [
-      `<button class="results-tab active" data-category="">Все</button>`,
-      ...categories.map(c =>
-        `<button class="results-tab" data-category="${c}">${LABELS[c] || c}</button>`
+      `<button class="results-tab active" data-profession="">Все</button>`,
+      ...professionIds.map(id =>
+        `<button class="results-tab" data-profession="${id}">${professionNamesMap.get(id) || id}</button>`
       )
     ].join('');
   }
@@ -111,9 +78,9 @@ function renderTabs(categories) {
   const bottomTabs = document.getElementById('all-doctors-tabs');
   if (bottomTabs) {
     bottomTabs.innerHTML = [
-      `<button class="all-doctors-tab active" data-category="">Все</button>`,
-      ...categories.map(c =>
-        `<button class="all-doctors-tab" data-category="${c}">${LABELS[c] || c}</button>`
+      `<button class="all-doctors-tab active" data-profession="">Все</button>`,
+      ...professionIds.map(id =>
+        `<button class="all-doctors-tab" data-profession="${id}">${professionNamesMap.get(id) || id}</button>`
       )
     ].join('');
   }
@@ -124,10 +91,10 @@ function bindTabs() {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.results-tab').forEach(t => t.classList.remove('active'));
       tab.classList.add('active');
-      currentCategory = tab.dataset.category;
+      currentProfessionId = tab.dataset.profession;
       // Синхронизируем нижние вкладки
       document.querySelectorAll('.all-doctors-tab').forEach(t => {
-        t.classList.toggle('active', t.dataset.category === currentCategory);
+        t.classList.toggle('active', t.dataset.profession === currentProfessionId);
       });
       renderFeatured(allDoctors);
       renderAll(allDoctors);
@@ -138,10 +105,10 @@ function bindTabs() {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.all-doctors-tab').forEach(t => t.classList.remove('active'));
       tab.classList.add('active');
-      currentCategory = tab.dataset.category;
+      currentProfessionId = tab.dataset.profession;
       // Синхронизируем верхние вкладки
       document.querySelectorAll('.results-tab').forEach(t => {
-        t.classList.toggle('active', t.dataset.category === currentCategory);
+        t.classList.toggle('active', t.dataset.profession === currentProfessionId);
       });
       renderFeatured(allDoctors);
       renderAll(allDoctors);
@@ -163,12 +130,23 @@ async function init() {
     return;
   }
 
-  // Собираем только те категории в которых есть врачи
-  const categorySet = new Set();
-  allDoctors.forEach(d => getDoctorCategories(d).forEach(c => categorySet.add(c)));
-  const categories = [...categorySet];
+  // Собираем только те профессии, у которых реально есть врачи, вместе с их названиями
+  const professionSet = new Set();
+  allDoctors.forEach(d => {
+    getDoctorProfessionIds(d).forEach((id, index) => {
+      professionSet.add(id);
+      if (!professionNamesMap.has(id) && Array.isArray(d.specialization_names)) {
+        const name = d.specialization_names[index];
+        if (name) professionNamesMap.set(id, name);
+      }
+    });
+  });
 
-  renderTabs(categories);
+  const professionIds = Array.from(professionSet).sort((a, b) =>
+    (professionNamesMap.get(a)||a).localeCompare(professionNamesMap.get(b)||b, 'ru')
+  );
+
+  renderTabs(professionIds);
   renderFeatured(allDoctors);
   renderAll(allDoctors);
   bindTabs();

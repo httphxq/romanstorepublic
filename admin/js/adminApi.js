@@ -34,6 +34,18 @@ export class AdminApi {
   updateDoctor(id, data)  { return this.req('PUT', `/admin/doctors/${id}`, data); }
   deleteDoctor(id)        { return this.req('DELETE', `/admin/doctors/${id}`); }
 
+  // Профессии
+  getProfessions()             { return this.req('GET', '/dictionary/professions'); }
+  createProfession(data)       { return this.req('POST', '/admin/professions', data); }
+  setProfessionMappings(id, d) { return this.req('PUT', `/admin/professions/${id}/mappings`, d); }
+  deleteProfession(id)         { return this.req('DELETE', `/admin/professions/${id}`); }
+
+  // Справочники (категории / квиз-варианты) — используются на странице "Профессии"
+  getCategories()          { return this.req('GET', '/dictionary/categories'); }
+  createCategory(data)     { return this.req('POST', '/admin/dictionary/categories', data); }
+  getQuizConcerns()        { return this.req('GET', '/dictionary/quiz-concerns'); }
+  createQuizConcern(data)  { return this.req('POST', '/admin/dictionary/quiz-concerns', data); }
+
   // Статьи
   getArticles()                { return this.req('GET', '/articles?limit=200'); }
   getArticleDoctors(articleId) { return this.req('GET', `/admin/articles/${articleId}/doctors`); }
@@ -76,6 +88,9 @@ export function sidebarHTML(active) {
       </a>
       <a class="sidebar__link ${active === 'doctors'  ? 'active' : ''}" href="doctors.html">
         <span class="sidebar__link-icon">👩‍⚕️</span> Врачи
+      </a>
+      <a class="sidebar__link ${active === 'professions' ? 'active' : ''}" href="professions.html">
+        <span class="sidebar__link-icon">🩺</span> Профессии
       </a>
       <a class="sidebar__link ${active === 'articles' ? 'active' : ''}" href="articles.html">
         <span class="sidebar__link-icon">📄</span> Статьи

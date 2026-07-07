@@ -63,6 +63,7 @@ backend/
     doctorsController.js
     leadsController.js
     productsController.js
+    professionsController.js
     quizController.js
     reviewsController.js
   middleware/
@@ -74,8 +75,6 @@ backend/
     telegram.js
   server.js
 database/
-  migrate_full_text.sql
-  migrate_quiz_v2.sql
   schema.sql
 frontend/
   assets/
@@ -159,36 +158,52 @@ README.md
 <files>
 This section contains the contents of the repository's files.
 
-<file path="backend/controllers/dictionaryController.js">
-/**
- * dictionaryController.js
- * Управление справочниками: этапы жизни, профессии, варианты квиза
- */
+<file path="backend/controllers/professionsController.js">
 import { query } from '../config/db.js';
 
-export const dictionaryController = {
+/**
+ * professionsController — управление связями профессия → категории и профессия → квиз-концерны.
+ * Именно эта настройка определяет, каких врачей найдёт пользователь по кнопке категории
+ * или по ответам квиза (см. quizController).
+ */
 
-  // ── Этапы жизни (4 фиксированных) ────────────────────────────
-  async getLifeStages(req, res) {
-    try {
-      const { rows } = await query('SELECT * FROM life_stages ORDER BY sort_order');
-      res.json({ life_stages: rows });
-    } catch (err) {
-      res.status(500).json({ error: 'Ошибка сервера' });
-    }
-  },
+const SELECT_WITH_RELATIONS = `
+  SELECT s.*,
+    COALESCE(array_agg(DISTINCT c.slug) FILTER (WHERE c.slug IS NOT NULL), '{}') AS category_slugs,
+    COALESCE(array_agg(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names,
+    COALESCE(array_agg(DISTINCT qc.id::text) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids,
+    COALESCE(array_agg(DISTINCT qc.name) FILTER (WHERE qc.name IS NOT NULL), '{}') AS quiz_concern_names
+  FROM specializations s
+  LEFT JOIN specialization_categories sc ON sc.specialization_id = s.id
+  LEFT JOIN categories c ON c.slug = sc.category_slug
+  LEFT JOIN specialization_concerns scc ON scc.specialization_id = s.id
+  LEFT JOIN quiz_concerns qc ON qc.id = scc.quiz_concern_id
+`;
 
-  // ── Профессии/специализации ───────────────────────────────────
-  async getSpecializations(req, res) {
+export const professionsController = {
+
+  async getAll(req, res) {
     try {
-      const { rows } = await query('SELECT * FROM specializations ORDER BY sort_order, name');
+      const { rows } = await query(`${SELECT_WITH_RELATIONS} GROUP BY s.id ORDER BY s.sort_order, s.name`);
       res.json({ specializations: rows });
     } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка сервера при получении профессий' });
+    }
+  },
+
+  async getById(req, res) {
+    try {
+      const { rows } = await query(`${SELECT_WITH_RELATIONS} WHERE s.id = $1 GROUP BY s.id`, [req.params.id]);
+      if (!rows.length) return res.status(404).json({ error: 'Профессия не найдена' });
+      res.json({ specialization: rows[0] });
+    } catch (err) {
+      console.error(err);
       res.status(500).json({ error: 'Ошибка сервера' });
     }
   },
 
-  async createSpecialization(req, res) {
+  async create(req, res) {
     try {
       const { name } = req.body;
       if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
@@ -198,121 +213,59 @@ export const dictionaryController = {
       );
       res.json({ specialization: rows[0] });
     } catch (err) {
-      res.status(500).json({ error: 'Ошибка создания' });
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка создания профессии' });
     }
   },
 
-  async deleteSpecialization(req, res) {
+  // Главный метод: сохраняем какие категории и квиз-концерны относятся к профессии.
+  // Полностью перезаписывает связи (не накапливает), в отличие от старой slug-логики.
+  async setMappings(req, res) {
+    try {
+      const id = req.params.id;
+      const { category_slugs, quiz_concern_ids } = req.body;
+
+      if (Array.isArray(category_slugs)) {
+        await query('DELETE FROM specialization_categories WHERE specialization_id = $1', [id]);
+        for (const slug of category_slugs) {
+          if (!slug) continue;
+          await query(
+            'INSERT INTO specialization_categories (specialization_id, category_slug) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [id, slug]
+          );
+        }
+      }
+
+      if (Array.isArray(quiz_concern_ids)) {
+        await query('DELETE FROM specialization_concerns WHERE specialization_id = $1', [id]);
+        for (const concernId of quiz_concern_ids) {
+          if (!concernId) continue;
+          await query(
+            'INSERT INTO specialization_concerns (specialization_id, quiz_concern_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [id, concernId]
+          );
+        }
+      }
+
+      const { rows } = await query(`${SELECT_WITH_RELATIONS} WHERE s.id = $1 GROUP BY s.id`, [id]);
+      if (!rows.length) return res.status(404).json({ error: 'Профессия не найдена' });
+      res.json({ specialization: rows[0] });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка сохранения связей профессии' });
+    }
+  },
+
+  async remove(req, res) {
     try {
       await query('DELETE FROM specializations WHERE id = $1', [req.params.id]);
       res.json({ success: true });
     } catch (err) {
-      res.status(500).json({ error: 'Ошибка удаления' });
-    }
-  },
-
-  // ── Варианты ответа квиза ("Что важно?") ─────────────────────
-  async getQuizConcerns(req, res) {
-    try {
-      const { rows } = await query('SELECT * FROM quiz_concerns ORDER BY sort_order, name');
-      res.json({ quiz_concerns: rows });
-    } catch (err) {
-      res.status(500).json({ error: 'Ошибка сервера' });
-    }
-  },
-
-  async createQuizConcern(req, res) {
-    try {
-      const { name } = req.body;
-      if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
-      const { rows } = await query(
-        'INSERT INTO quiz_concerns (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING *',
-        [name.trim()]
-      );
-      res.json({ quiz_concern: rows[0] });
-    } catch (err) {
-      res.status(500).json({ error: 'Ошибка создания' });
-    }
-  },
-
-  async deleteQuizConcern(req, res) {
-    try {
-      await query('DELETE FROM quiz_concerns WHERE id = $1', [req.params.id]);
-      res.json({ success: true });
-    } catch (err) {
-      res.status(500).json({ error: 'Ошибка удаления' });
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка удаления профессии' });
     }
   },
 };
-</file>
-
-<file path="database/migrate_quiz_v2.sql">
--- ============================================================
--- Миграция: новая система категорий, профессий и этапов
--- Запустить один раз:
--- psql -U postgres -d romanstore_gid -f database/migrate_quiz_v2.sql
--- ============================================================
-
--- 1. Новая таблица: общие категории (например "Планирование беременности")
---    Можно добавлять через админку
-CREATE TABLE IF NOT EXISTS life_stages (
-  id         SERIAL PRIMARY KEY,
-  name       VARCHAR(200) NOT NULL UNIQUE,
-  sort_order INTEGER DEFAULT 0,
-  created_at TIMESTAMP DEFAULT NOW()
-);
-
--- 4 фиксированных этапа квиза — зашиваем жёстко
-INSERT INTO life_stages (name, sort_order) VALUES
-  ('Планирую', 1),
-  ('Беременна', 2),
-  ('Мама', 3),
-  ('Другое', 4)
-ON CONFLICT (name) DO NOTHING;
-
--- 2. Новая таблица: профессии/специализации (например "Гинеколог")
---    Можно добавлять через админку
-CREATE TABLE IF NOT EXISTS specializations (
-  id         SERIAL PRIMARY KEY,
-  name       VARCHAR(200) NOT NULL UNIQUE,
-  sort_order INTEGER DEFAULT 0,
-  created_at TIMESTAMP DEFAULT NOW()
-);
-
--- 3. Новая таблица: варианты ответа на 2й вопрос квиза
---    ("Что для вас важно?") — можно добавлять через админку
-CREATE TABLE IF NOT EXISTS quiz_concerns (
-  id         SERIAL PRIMARY KEY,
-  name       VARCHAR(200) NOT NULL UNIQUE,
-  sort_order INTEGER DEFAULT 0,
-  created_at TIMESTAMP DEFAULT NOW()
-);
-
--- 4. Связь врача с этапами жизни (многие ко многим)
-CREATE TABLE IF NOT EXISTS doctor_life_stages (
-  doctor_id     INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
-  life_stage_id INTEGER REFERENCES life_stages(id) ON DELETE CASCADE,
-  PRIMARY KEY (doctor_id, life_stage_id)
-);
-
--- 5. Связь врача с профессиями/специализациями
-CREATE TABLE IF NOT EXISTS doctor_specializations (
-  doctor_id         INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
-  specialization_id INTEGER REFERENCES specializations(id) ON DELETE CASCADE,
-  PRIMARY KEY (doctor_id, specialization_id)
-);
-
--- 6. Связь врача с вариантами ответа квиза
-CREATE TABLE IF NOT EXISTS doctor_quiz_concerns (
-  doctor_id       INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
-  quiz_concern_id INTEGER REFERENCES quiz_concerns(id) ON DELETE CASCADE,
-  PRIMARY KEY (doctor_id, quiz_concern_id)
-);
-
--- Индексы
-CREATE INDEX IF NOT EXISTS idx_doctor_life_stages ON doctor_life_stages(doctor_id);
-CREATE INDEX IF NOT EXISTS idx_doctor_specializations ON doctor_specializations(doctor_id);
-CREATE INDEX IF NOT EXISTS idx_doctor_quiz_concerns ON doctor_quiz_concerns(doctor_id);
 </file>
 
 <file path="admin/css/admin.css">
@@ -453,434 +406,6 @@ select.form-input { cursor: pointer; }
   .sidebar__logout { margin: 0; }
   .main-content { padding: 16px; }
 }
-</file>
-
-<file path="admin/doctors.html">
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Врачи — Админка</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/admin.css" />
-  <style>
-    .tags-input { display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:40px; border:1px solid #E8D5C0; border-radius:10px; padding:6px 10px; background:#fff; }
-    .tags-input .tag { background:#F0E8DF; border-radius:20px; padding:3px 10px; font-size:12px; display:flex; align-items:center; gap:6px; color:#3D2B1F; }
-    .tags-input .tag button { background:none; border:none; cursor:pointer; color:#8B6F5E; font-size:13px; padding:0; line-height:1; }
-    .tags-add-row { display:flex; gap:8px; margin-top:6px; }
-    .tags-add-row input { flex:1; border:1px solid #E8D5C0; border-radius:8px; padding:6px 10px; font-size:13px; font-family:inherit; }
-    .tags-add-row button { background:#8B6F5E; color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer; white-space:nowrap; }
-    .tags-add-row button:hover { background:#6B5040; }
-    .checkbox-group { display:flex; flex-direction:column; gap:8px; }
-    .checkbox-item { display:flex; align-items:center; gap:8px; font-size:13px; color:#3D2B1F; cursor:pointer; }
-    .checkbox-item input { accent-color:#8B6F5E; width:16px; height:16px; cursor:pointer; }
-    .section-label { font-size:11px; font-weight:700; color:#A89080; text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; }
-  </style>
-</head>
-<body>
-<div class="admin-layout">
-  <div class="sidebar" id="sidebar"></div>
-  <div class="main-content">
-    <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
-      <div>
-        <div class="page-title">Врачи</div>
-        <div class="page-subtitle">Управление специалистами платформы</div>
-      </div>
-      <button class="btn-primary" style="width:auto;" onclick="openAddModal()">+ Добавить врача</button>
-    </div>
-
-    <div class="table-card">
-      <div id="doctors-count" style="font-size:13px;color:#A89080;margin-bottom:16px;"></div>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>Фото</th><th>Имя</th><th>Специализация</th>
-              <th>Этапы</th><th>Тариф</th><th>Статус</th><th>Действия</th>
-            </tr>
-          </thead>
-          <tbody id="doctors-tbody"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Modal -->
-<div class="modal-overlay" id="doctor-modal">
-  <div class="modal" style="max-height:92vh;overflow-y:auto;max-width:680px;">
-    <button class="modal-close" onclick="closeModal()">✕</button>
-    <div class="modal-title" id="modal-title">Добавить врача</div>
-    <div id="modal-error" class="error-msg"></div>
-    <input type="hidden" id="d-id" />
-
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-
-      <!-- Основное -->
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">ФИО *</label>
-        <input class="form-input" id="d-name" placeholder="Иванова Елена Николаевна" />
-      </div>
-      <div class="form-group">
-        <label class="form-label">Специализация * <span style="font-weight:400;color:#A89080;font-size:11px;">(краткая, напр. Врач-гинеколог)</span></label>
-        <input class="form-input" id="d-spec" placeholder="Врач-гинеколог" />
-      </div>
-      <div class="form-group">
-        <label class="form-label">Учёная степень</label>
-        <input class="form-input" id="d-degree" placeholder="Доктор медицинских наук" />
-      </div>
-      <div class="form-group">
-        <label class="form-label">Опыт</label>
-        <input class="form-input" id="d-exp" placeholder="14 лет практики" />
-      </div>
-      <div class="form-group">
-        <label class="form-label">Стоимость консультации</label>
-        <input class="form-input" id="d-price" placeholder="2 800 ₽" />
-      </div>
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">Ссылка на фото</label>
-        <input class="form-input" id="d-photo" placeholder="https://..." />
-      </div>
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">О враче</label>
-        <textarea class="form-input" id="d-about" rows="3" placeholder="Краткое описание..."></textarea>
-      </div>
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">Направления помощи <span style="font-weight:400;color:#A89080;font-size:11px;">через запятую</span></label>
-        <input class="form-input" id="d-helps" placeholder="планирование беременности, ЭКО, ведение беременности" />
-      </div>
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">Диагностика</label>
-        <textarea class="form-input" id="d-diag" rows="2"></textarea>
-      </div>
-      <div class="form-group" style="grid-column:1/-1">
-        <label class="form-label">Образование</label>
-        <textarea class="form-input" id="d-edu" rows="2"></textarea>
-      </div>
-
-      <!-- Тариф и дата -->
-      <div class="form-group">
-        <label class="form-label">Тариф</label>
-        <select class="form-input" id="d-tier">
-          <option value="featured">⭐ Featured (вверху)</option>
-          <option value="standard" selected>Standard (обычный)</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label class="form-label">Активен до</label>
-        <input class="form-input" type="date" id="d-active-until" />
-      </div>
-
-      <!-- ── ЭТАПЫ ЖИЗНИ (4 фиксированных) ── -->
-      <div class="form-group" style="grid-column:1/-1">
-        <div class="section-label">На каком этапе поможет</div>
-        <div class="checkbox-group" id="life-stages-checkboxes">
-          <!-- JS рендерит -->
-        </div>
-      </div>
-
-      <!-- ── ПРОФЕССИИ (динамические) ── -->
-      <div class="form-group" style="grid-column:1/-1">
-        <div class="section-label">Профессии / подкатегории</div>
-        <div class="tags-input" id="specializations-tags"></div>
-        <div class="tags-add-row">
-          <select id="spec-select" class="form-input" style="flex:1;margin:0;">
-            <option value="">Выбрать из существующих...</option>
-          </select>
-          <button onclick="addSpecFromSelect()">Добавить</button>
-        </div>
-        <div class="tags-add-row" style="margin-top:4px;">
-          <input type="text" id="spec-new-input" placeholder="Или написать новую..." />
-          <button onclick="addSpecNew()">+ Создать</button>
-        </div>
-      </div>
-
-      <!-- ── ВАРИАНТЫ КВИЗА (динамические) ── -->
-      <div class="form-group" style="grid-column:1/-1">
-        <div class="section-label">Что важно — варианты ответа квиза</div>
-        <div class="tags-input" id="concerns-tags"></div>
-        <div class="tags-add-row">
-          <select id="concern-select" class="form-input" style="flex:1;margin:0;">
-            <option value="">Выбрать из существующих...</option>
-          </select>
-          <button onclick="addConcernFromSelect()">Добавить</button>
-        </div>
-        <div class="tags-add-row" style="margin-top:4px;">
-          <input type="text" id="concern-new-input" placeholder="Или написать новый вариант..." />
-          <button onclick="addConcernNew()">+ Создать</button>
-        </div>
-      </div>
-
-    </div>
-
-    <button class="btn-primary" style="margin-top:16px;" onclick="saveDoctor()">Сохранить</button>
-  </div>
-</div>
-
-<script type="module">
-import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
-if (!guardAdmin()) throw new Error('not auth');
-document.getElementById('sidebar').innerHTML = sidebarHTML('doctors');
-
-// Состояние выбранных профессий и вариантов квиза
-let selectedSpecs    = []; // [{id, name}]
-let selectedConcerns = []; // [{id, name}]
-let allSpecs    = [];
-let allConcerns = [];
-let allLifeStages = [];
-
-// ── Загрузка справочников ────────────────────────────────────────
-async function loadDictionaries() {
-  const [lsData, spData, qcData] = await Promise.all([
-    adminApi.req('GET', '/dictionary/life-stages'),
-    adminApi.req('GET', '/dictionary/specializations'),
-    adminApi.req('GET', '/dictionary/quiz-concerns'),
-  ]);
-
-  allLifeStages = lsData?.life_stages || [];
-  allSpecs      = spData?.specializations || [];
-  allConcerns   = qcData?.quiz_concerns || [];
-
-  // Рендер чекбоксов этапов
-  document.getElementById('life-stages-checkboxes').innerHTML = allLifeStages.map(ls => `
-    <label class="checkbox-item">
-      <input type="checkbox" name="life_stage" value="${ls.id}" />
-      ${ls.name}
-    </label>
-  `).join('');
-
-  // Заполняем select профессий
-  const specSel = document.getElementById('spec-select');
-  specSel.innerHTML = '<option value="">Выбрать из существующих...</option>' +
-    allSpecs.map(s => `<option value="${s.id}" data-name="${s.name}">${s.name}</option>`).join('');
-
-  // Заполняем select квиза
-  const concSel = document.getElementById('concern-select');
-  concSel.innerHTML = '<option value="">Выбрать из существующих...</option>' +
-    allConcerns.map(c => `<option value="${c.id}" data-name="${c.name}">${c.name}</option>`).join('');
-}
-
-// ── Рендер тегов ────────────────────────────────────────────────
-function renderTags(containerId, items, removeCallback) {
-  const el = document.getElementById(containerId);
-  el.innerHTML = items.map((item, i) => `
-    <span class="tag">${item.name}<button onclick="${removeCallback}(${i})" title="Удалить">✕</button></span>
-  `).join('');
-}
-
-// ── Профессии ────────────────────────────────────────────────────
-window.addSpecFromSelect = () => {
-  const sel = document.getElementById('spec-select');
-  const id   = parseInt(sel.value);
-  const name = sel.selectedOptions[0]?.dataset.name;
-  if (!id || !name) return;
-  if (!selectedSpecs.find(s => s.id === id)) {
-    selectedSpecs.push({ id, name });
-    renderTags('specializations-tags', selectedSpecs, 'removeSpec');
-  }
-  sel.value = '';
-};
-
-window.addSpecNew = async () => {
-  const input = document.getElementById('spec-new-input');
-  const name  = input.value.trim();
-  if (!name) return;
-  const res = await adminApi.req('POST', '/admin/dictionary/specializations', { name });
-  if (res?.specialization) {
-    const s = res.specialization;
-    allSpecs.push(s);
-    // Обновляем select
-    document.getElementById('spec-select').innerHTML +=
-      `<option value="${s.id}" data-name="${s.name}">${s.name}</option>`;
-    if (!selectedSpecs.find(x => x.id === s.id)) {
-      selectedSpecs.push({ id: s.id, name: s.name });
-      renderTags('specializations-tags', selectedSpecs, 'removeSpec');
-    }
-    input.value = '';
-  }
-};
-
-window.removeSpec = (i) => {
-  selectedSpecs.splice(i, 1);
-  renderTags('specializations-tags', selectedSpecs, 'removeSpec');
-};
-
-// ── Квиз-варианты ────────────────────────────────────────────────
-window.addConcernFromSelect = () => {
-  const sel  = document.getElementById('concern-select');
-  const id   = parseInt(sel.value);
-  const name = sel.selectedOptions[0]?.dataset.name;
-  if (!id || !name) return;
-  if (!selectedConcerns.find(c => c.id === id)) {
-    selectedConcerns.push({ id, name });
-    renderTags('concerns-tags', selectedConcerns, 'removeConcern');
-  }
-  sel.value = '';
-};
-
-window.addConcernNew = async () => {
-  const input = document.getElementById('concern-new-input');
-  const name  = input.value.trim();
-  if (!name) return;
-  const res = await adminApi.req('POST', '/admin/dictionary/quiz-concerns', { name });
-  if (res?.quiz_concern) {
-    const c = res.quiz_concern;
-    allConcerns.push(c);
-    document.getElementById('concern-select').innerHTML +=
-      `<option value="${c.id}" data-name="${c.name}">${c.name}</option>`;
-    if (!selectedConcerns.find(x => x.id === c.id)) {
-      selectedConcerns.push({ id: c.id, name: c.name });
-      renderTags('concerns-tags', selectedConcerns, 'removeConcern');
-    }
-    input.value = '';
-  }
-};
-
-window.removeConcern = (i) => {
-  selectedConcerns.splice(i, 1);
-  renderTags('concerns-tags', selectedConcerns, 'removeConcern');
-};
-
-// ── Таблица врачей ───────────────────────────────────────────────
-async function load() {
-  const data = await adminApi.getDoctors();
-  const doctors = data?.doctors || [];
-  document.getElementById('doctors-count').textContent =
-    `Всего: ${doctors.length} (Featured: ${doctors.filter(d => d.tier === 'featured').length})`;
-
-  const tbody = document.getElementById('doctors-tbody');
-  if (!doctors.length) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#A89080;padding:32px;">Врачей пока нет</td></tr>';
-    return;
-  }
-
-  tbody.innerHTML = doctors.map(d => `
-    <tr>
-      <td>${d.photo_url
-        ? `<img src="${d.photo_url}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;">`
-        : '<div style="width:40px;height:40px;border-radius:50%;background:#F0E8DF;display:flex;align-items:center;justify-content:center;font-size:18px;">👩‍⚕️</div>'
-      }</td>
-      <td><b>${d.name}</b></td>
-      <td>${d.specialization}</td>
-      <td style="font-size:12px;color:#A89080;">${(d.life_stage_names || []).filter(Boolean).join(', ') || '—'}</td>
-      <td><span class="badge ${d.tier === 'featured' ? 'badge-featured' : 'badge-standard'}">
-        ${d.tier === 'featured' ? '⭐ Featured' : 'Standard'}
-      </span></td>
-      <td><span class="badge ${d.is_active ? 'badge-featured' : 'badge-standard'}">
-        ${d.is_active ? 'Активен' : 'Скрыт'}
-      </span></td>
-      <td style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(d).replace(/'/g,"&#39;")})'>Ред.</button>
-        <button class="btn-delete" onclick="deleteDoctor(${d.id})">Удалить</button>
-      </td>
-    </tr>
-  `).join('');
-}
-
-// ── Форма ────────────────────────────────────────────────────────
-function clearForm() {
-  ['d-name','d-spec','d-degree','d-price','d-exp','d-photo','d-about','d-helps','d-diag','d-edu'].forEach(
-    id => document.getElementById(id).value = ''
-  );
-  document.getElementById('d-tier').value = 'standard';
-  document.getElementById('d-active-until').value = '';
-  document.getElementById('d-id').value = '';
-  document.getElementById('modal-error').textContent = '';
-  // Сбрасываем чекбоксы
-  document.querySelectorAll('input[name="life_stage"]').forEach(cb => cb.checked = false);
-  // Сбрасываем теги
-  selectedSpecs    = [];
-  selectedConcerns = [];
-  renderTags('specializations-tags', selectedSpecs, 'removeSpec');
-  renderTags('concerns-tags', selectedConcerns, 'removeConcern');
-}
-
-window.openAddModal = () => {
-  clearForm();
-  document.getElementById('modal-title').textContent = 'Добавить врача';
-  document.getElementById('doctor-modal').classList.add('active');
-};
-
-window.openEditModal = (d) => {
-  clearForm();
-  document.getElementById('modal-title').textContent = 'Редактировать врача';
-  document.getElementById('d-id').value      = d.id;
-  document.getElementById('d-name').value    = d.name || '';
-  document.getElementById('d-spec').value    = d.specialization || '';
-  document.getElementById('d-degree').value  = d.degree || '';
-  document.getElementById('d-price').value   = d.price || '';
-  document.getElementById('d-exp').value     = d.experience || '';
-  document.getElementById('d-photo').value   = d.photo_url || '';
-  document.getElementById('d-about').value   = d.about || '';
-  document.getElementById('d-helps').value   = (d.helps || []).join(', ');
-  document.getElementById('d-diag').value    = d.diagnostics || '';
-  document.getElementById('d-edu').value     = d.education || '';
-  document.getElementById('d-tier').value    = d.tier || 'standard';
-  document.getElementById('d-active-until').value = d.active_until
-    ? new Date(d.active_until).toISOString().split('T')[0] : '';
-
-  // TODO: подтянуть привязанные этапы/профессии/квиз из API если нужно
-  // Пока используем то что пришло в объекте врача
-  document.getElementById('doctor-modal').classList.add('active');
-};
-
-window.closeModal = () => document.getElementById('doctor-modal').classList.remove('active');
-
-window.saveDoctor = async () => {
-  const name = document.getElementById('d-name').value.trim();
-  const spec  = document.getElementById('d-spec').value.trim();
-  if (!name || !spec) {
-    document.getElementById('modal-error').textContent = 'ФИО и специализация обязательны';
-    return;
-  }
-
-  const helpsRaw = document.getElementById('d-helps').value;
-  const helps    = helpsRaw ? helpsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
-
-  // Собираем выбранные этапы
-  const lifeStageIds = Array.from(document.querySelectorAll('input[name="life_stage"]:checked'))
-    .map(cb => parseInt(cb.value));
-
-  const payload = {
-    name, specialization: spec,
-    degree:          document.getElementById('d-degree').value.trim() || null,
-    price:           document.getElementById('d-price').value.trim() || null,
-    experience:      document.getElementById('d-exp').value.trim() || null,
-    photo_url:       document.getElementById('d-photo').value.trim() || null,
-    about:           document.getElementById('d-about').value.trim() || null,
-    helps:           helps.length ? helps : null,
-    diagnostics:     document.getElementById('d-diag').value.trim() || null,
-    education:       document.getElementById('d-edu').value.trim() || null,
-    tier:            document.getElementById('d-tier').value,
-    active_until:    document.getElementById('d-active-until').value || null,
-    is_active:       true,
-    life_stage_ids:       lifeStageIds,
-    specialization_ids:   selectedSpecs.map(s => s.id),
-    quiz_concern_ids:     selectedConcerns.map(c => c.id),
-  };
-
-  const editId = document.getElementById('d-id').value;
-  const res = editId
-    ? await adminApi.updateDoctor(editId, payload)
-    : await adminApi.createDoctor(payload);
-
-  if (res?.doctor) { closeModal(); load(); }
-  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка сохранения';
-};
-
-window.deleteDoctor = async (id) => {
-  if (!confirm('Скрыть врача с сайта?')) return;
-  await adminApi.deleteDoctor(id);
-  load();
-};
-
-// ── Старт ────────────────────────────────────────────────────────
-await loadDictionaries();
-load();
-</script>
-</body>
-</html>
 </file>
 
 <file path="admin/index.html">
@@ -1414,203 +939,138 @@ export const adminController = {
 };
 </file>
 
-<file path="backend/controllers/doctorsController.js">
+<file path="backend/controllers/dictionaryController.js">
+/**
+ * dictionaryController.js
+ * Управление справочниками: этапы жизни, профессии, варианты квиза, категории
+ */
 import { query } from '../config/db.js';
 
-export const doctorsController = {
+export const dictionaryController = {
 
-  async getAll(req, res) {
+  // ── Общие категории (Тематические разделы, например "Планирование беременности") ──
+  async getCategories(req, res) {
     try {
-      const { limit = 100, tier } = req.query;
-      let sql = `
-        SELECT d.*,
-          array_agg(DISTINCT dc.category_slug)
-            FILTER (WHERE dc.category_slug IS NOT NULL) AS category_slugs,
-          array_agg(DISTINCT ls.name)
-            FILTER (WHERE ls.name IS NOT NULL) AS life_stage_names,
-          array_agg(DISTINCT s.name)
-            FILTER (WHERE s.name IS NOT NULL) AS specialization_names,
-          array_agg(DISTINCT qc.name)
-            FILTER (WHERE qc.name IS NOT NULL) AS quiz_concern_names
-        FROM doctors d
-        LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
-        LEFT JOIN doctor_life_stages dls ON dls.doctor_id = d.id
-        LEFT JOIN life_stages ls ON ls.id = dls.life_stage_id
-        LEFT JOIN doctor_specializations dsp ON dsp.doctor_id = d.id
-        LEFT JOIN specializations s ON s.id = dsp.specialization_id
-        LEFT JOIN doctor_quiz_concerns dqc ON dqc.doctor_id = d.id
-        LEFT JOIN quiz_concerns qc ON qc.id = dqc.quiz_concern_id
-        WHERE d.is_active = TRUE
-          AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
-      `;
-      const params = [];
-      if (tier) { params.push(tier); sql += ` AND d.tier = $${params.length}`; }
-      sql += ` GROUP BY d.id ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC, d.created_at DESC LIMIT $${params.length + 1}`;
-      params.push(limit);
-
-      const { rows } = await query(sql, params);
-      res.json({
-        doctors:  rows,
-        featured: rows.filter(d => d.tier === 'featured'),
-        standard: rows.filter(d => d.tier !== 'featured'),
-      });
+      const { rows } = await query('SELECT * FROM categories ORDER BY sort_order, name');
+      res.json({ categories: rows });
     } catch (err) {
       console.error(err);
+      res.status(500).json({ error: 'Ошибка сервера при получении категорий' });
+    }
+  },
+
+  async createCategory(req, res) {
+    try {
+      const { name, slug } = req.body;
+      if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
+
+      // Генерируем slug, если он не пришел с фронтенда (переводим в латиницу/дефисы)
+      const categorySlug = slug || name
+        .toLowerCase()
+        .replace(/\s+/g, '-')
+        .replace(/[^\w-]/g, '');
+
+      const { rows } = await query(
+        `INSERT INTO categories (name, slug) 
+         VALUES ($1, $2) 
+         ON CONFLICT (slug) 
+         DO UPDATE SET name = EXCLUDED.name 
+         RETURNING *`,
+        [name.trim(), categorySlug]
+      );
+      res.json({ category: rows[0] });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка создания категории' });
+    }
+  },
+
+  async deleteCategory(req, res) {
+    try {
+      await query('DELETE FROM categories WHERE id = $1', [req.params.id]);
+      res.json({ success: true });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка удаления категории' });
+    }
+  },
+
+  // ── Этапы жизни (4 фиксированных для квиза) ────────────────────────────
+  async getLifeStages(req, res) {
+    try {
+      const { rows } = await query('SELECT * FROM life_stages ORDER BY sort_order');
+      res.json({ life_stages: rows });
+    } catch (err) {
       res.status(500).json({ error: 'Ошибка сервера' });
     }
   },
 
-  async getById(req, res) {
+  // ── Профессии/специализации (Например "Гинеколог") ───────────────────────────────────
+  async getSpecializations(req, res) {
     try {
-      const { rows } = await query(`
-        SELECT d.*,
-          array_agg(DISTINCT dc.category_slug)
-            FILTER (WHERE dc.category_slug IS NOT NULL) AS category_slugs,
-          array_agg(DISTINCT ls.name)
-            FILTER (WHERE ls.name IS NOT NULL) AS life_stage_names,
-          array_agg(DISTINCT s.name)
-            FILTER (WHERE s.name IS NOT NULL) AS specialization_names
-        FROM doctors d
-        LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
-        LEFT JOIN doctor_life_stages dls ON dls.doctor_id = d.id
-        LEFT JOIN life_stages ls ON ls.id = dls.life_stage_id
-        LEFT JOIN doctor_specializations dsp ON dsp.doctor_id = d.id
-        LEFT JOIN specializations s ON s.id = dsp.specialization_id
-        WHERE d.id = $1 AND d.is_active = TRUE
-        GROUP BY d.id
-      `, [req.params.id]);
-
-      if (!rows.length) return res.status(404).json({ error: 'Врач не найден' });
-      const doctor = rows[0];
-
-      const { rows: reviews } = await query(
-        `SELECT * FROM reviews WHERE doctor_id = $1 AND is_visible = TRUE ORDER BY created_at DESC`,
-        [doctor.id]
-      );
-      res.json({ doctor, reviews });
+      const { rows } = await query('SELECT * FROM specializations ORDER BY sort_order, name');
+      res.json({ specializations: rows });
     } catch (err) {
-      console.error(err);
       res.status(500).json({ error: 'Ошибка сервера' });
     }
   },
 
-  async create(req, res) {
+  async createSpecialization(req, res) {
     try {
-      const {
-        name, specialization, degree, experience, photo_url, about,
-        helps, diagnostics, education, price, category_slug,
-        category_slugs, tier, active_until, is_active,
-        life_stage_ids, specialization_ids, quiz_concern_ids,
-      } = req.body;
-
+      const { name } = req.body;
+      if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
       const { rows } = await query(
-        `INSERT INTO doctors
-          (name, specialization, degree, experience, photo_url, about,
-           helps, diagnostics, education, price, category_slug, tier, active_until, is_active)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-        [name, specialization, degree || null, experience || null, photo_url || null,
-         about || null, helps || null, diagnostics || null, education || null,
-         price || null, category_slug || (category_slugs?.[0]) || null,
-         tier || 'standard', active_until || null, is_active !== false]
+        'INSERT INTO specializations (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING *',
+        [name.trim()]
       );
-      const doctor = rows[0];
-
-      await _setRelations(doctor.id, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids);
-      res.json({ doctor });
+      res.json({ specialization: rows[0] });
     } catch (err) {
-      console.error(err);
-      res.status(500).json({ error: 'Ошибка создания врача' });
+      res.status(500).json({ error: 'Ошибка создания' });
     }
   },
 
-  async update(req, res) {
+  async deleteSpecialization(req, res) {
     try {
-      const {
-        name, specialization, degree, experience, photo_url, about,
-        helps, diagnostics, education, price, category_slug,
-        category_slugs, tier, active_until, is_active,
-        life_stage_ids, specialization_ids, quiz_concern_ids,
-      } = req.body;
-
-      const { rows } = await query(
-        `UPDATE doctors SET
-          name=$2, specialization=$3, degree=$4, experience=$5, photo_url=$6,
-          about=$7, helps=$8, diagnostics=$9, education=$10, price=$11,
-          category_slug=$12, tier=$13, active_until=$14, is_active=$15,
-          updated_at=NOW()
-         WHERE id=$1 RETURNING *`,
-        [req.params.id, name, specialization, degree || null, experience || null,
-         photo_url || null, about || null, helps || null, diagnostics || null,
-         education || null, price || null,
-         category_slug || (category_slugs?.[0]) || null,
-         tier || 'standard', active_until || null, is_active !== false]
-      );
-      if (!rows.length) return res.status(404).json({ error: 'Врач не найден' });
-
-      await _setRelations(req.params.id, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids);
-      res.json({ doctor: rows[0] });
+      await query('DELETE FROM specializations WHERE id = $1', [req.params.id]);
+      res.json({ success: true });
     } catch (err) {
-      console.error(err);
-      res.status(500).json({ error: 'Ошибка обновления' });
+      res.status(500).json({ error: 'Ошибка удаления' });
     }
   },
 
-  async remove(req, res) {
+  // ── Варианты ответа квиза ("Что важно?") ─────────────────────
+  async getQuizConcerns(req, res) {
     try {
-      await query('UPDATE doctors SET is_active = FALSE WHERE id = $1', [req.params.id]);
+      const { rows } = await query('SELECT * FROM quiz_concerns ORDER BY sort_order, name');
+      res.json({ quiz_concerns: rows });
+    } catch (err) {
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+
+  async createQuizConcern(req, res) {
+    try {
+      const { name } = req.body;
+      if (!name?.trim()) return res.status(400).json({ error: 'Название обязательно' });
+      const { rows } = await query(
+        'INSERT INTO quiz_concerns (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING *',
+        [name.trim()]
+      );
+      res.json({ quiz_concern: rows[0] });
+    } catch (err) {
+      res.status(500).json({ error: 'Ошибка создания' });
+    }
+  },
+
+  async deleteQuizConcern(req, res) {
+    try {
+      await query('DELETE FROM quiz_concerns WHERE id = $1', [req.params.id]);
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: 'Ошибка удаления' });
     }
   },
 };
-
-// Устанавливаем все связи врача
-async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializationIds, quizConcernIds) {
-  // Категории (старая система, оставляем для обратной совместимости)
-  if (Array.isArray(categorySlugs)) {
-    await query('DELETE FROM doctor_categories WHERE doctor_id = $1', [doctorId]);
-    for (const slug of categorySlugs) {
-      await query(
-        'INSERT INTO doctor_categories (doctor_id, category_slug) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-        [doctorId, slug]
-      );
-    }
-  }
-
-  // Этапы жизни
-  if (Array.isArray(lifeStageIds)) {
-    await query('DELETE FROM doctor_life_stages WHERE doctor_id = $1', [doctorId]);
-    for (const id of lifeStageIds) {
-      await query(
-        'INSERT INTO doctor_life_stages (doctor_id, life_stage_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-        [doctorId, id]
-      );
-    }
-  }
-
-  // Профессии
-  if (Array.isArray(specializationIds)) {
-    await query('DELETE FROM doctor_specializations WHERE doctor_id = $1', [doctorId]);
-    for (const id of specializationIds) {
-      await query(
-        'INSERT INTO doctor_specializations (doctor_id, specialization_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-        [doctorId, id]
-      );
-    }
-  }
-
-  // Варианты квиза
-  if (Array.isArray(quizConcernIds)) {
-    await query('DELETE FROM doctor_quiz_concerns WHERE doctor_id = $1', [doctorId]);
-    for (const id of quizConcernIds) {
-      await query(
-        'INSERT INTO doctor_quiz_concerns (doctor_id, quiz_concern_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-        [doctorId, id]
-      );
-    }
-  }
-}
 </file>
 
 <file path="backend/controllers/productsController.js">
@@ -1674,171 +1134,6 @@ export const productsController = {
       res.json({ success: true });
     } catch (err) {
       res.status(500).json({ error: 'Ошибка удаления' });
-    }
-  },
-};
-</file>
-
-<file path="backend/controllers/quizController.js">
-import { query } from '../config/db.js';
-
-/**
- * Новая логика квиза:
- * Вопрос 1: этап (life_stages: Планирую / Беременна / Мама / Другое)
- * Вопрос 2: что важно (quiz_concerns — динамические из БД)
- * Матчинг: doctor_life_stages + doctor_quiz_concerns + doctor_categories
- */
-
-// Кнопки на /specialists.html — старая система, оставляем
-const BUTTON_MAP = {
-  planning:     ['gynecology','planning','reproductive_endocrinology','fertility_specialist','andrology'],
-  pregnancy:    ['gynecology','pregnancy','doula','obstetrics'],
-  recovery:     ['recovery','pelvic_floor','physiotherapy','osteopathy','plastic'],
-  psychology:   ['psychology','sexology','postpartum_support'],
-  nutrition:    ['nutrition','functional_medicine'],
-  breastfeeding:['breastfeeding','lactation_consultant','pediatrics'],
-  child:        ['pediatrics','pediatric_neurology','speech_therapy','child_sleep'],
-  plastic:      ['plastic','recovery'],
-  other:        [],
-};
-
-export const quizController = {
-  async match(req, res) {
-    try {
-      const { stage, concerns, buttonCategory, lifeStageId, quizConcernIds } = req.body;
-
-      // Режим 1: кнопка на /specialists (старая система)
-      if (buttonCategory) {
-        const cats = BUTTON_MAP[buttonCategory] || [];
-        let rows;
-        if (cats.length) {
-          const ph = cats.map((_, i) => `$${i + 1}`).join(',');
-          const { rows: r } = await query(`
-            SELECT d.*,
-              array_agg(DISTINCT dc2.category_slug)
-                FILTER (WHERE dc2.category_slug IS NOT NULL) AS category_slugs
-            FROM doctors d
-            LEFT JOIN doctor_categories dc  ON dc.doctor_id = d.id
-            LEFT JOIN doctor_categories dc2 ON dc2.doctor_id = d.id
-            WHERE d.is_active = TRUE
-              AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
-              AND (dc.category_slug IN (${ph}) OR d.category_slug IN (${ph}))
-            GROUP BY d.id
-            ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
-          `, cats);
-          rows = r;
-        } else {
-          const { rows: r } = await query(`
-            SELECT * FROM doctors
-            WHERE is_active = TRUE AND (active_until IS NULL OR active_until >= CURRENT_DATE)
-            ORDER BY CASE WHEN tier='featured' THEN 0 ELSE 1 END, sort_order DESC
-            LIMIT 50
-          `);
-          rows = r;
-        }
-        return res.json({
-          featured: rows.filter(d => d.tier === 'featured'),
-          standard: rows.filter(d => d.tier !== 'featured'),
-          all: rows,
-          matchedCategories: cats,
-        });
-      }
-
-      // Режим 2: новый квиз — по lifeStageId + quizConcernIds
-      if (lifeStageId) {
-        const concernIds = Array.isArray(quizConcernIds) ? quizConcernIds : [];
-
-        let sql, params;
-
-        if (concernIds.length) {
-          sql = `
-            SELECT DISTINCT d.*,
-              array_agg(DISTINCT dc.category_slug)
-                FILTER (WHERE dc.category_slug IS NOT NULL) AS category_slugs
-            FROM doctors d
-            LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
-            LEFT JOIN doctor_life_stages dls ON dls.doctor_id = d.id
-            LEFT JOIN doctor_quiz_concerns dqc ON dqc.doctor_id = d.id
-            WHERE d.is_active = TRUE
-              AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
-              AND dls.life_stage_id = $1
-              AND dqc.quiz_concern_id = ANY($2::int[])
-            GROUP BY d.id
-            ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
-          `;
-          params = [lifeStageId, concernIds];
-        } else {
-          sql = `
-            SELECT DISTINCT d.*,
-              array_agg(DISTINCT dc.category_slug)
-                FILTER (WHERE dc.category_slug IS NOT NULL) AS category_slugs
-            FROM doctors d
-            LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
-            LEFT JOIN doctor_life_stages dls ON dls.doctor_id = d.id
-            WHERE d.is_active = TRUE
-              AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
-              AND dls.life_stage_id = $1
-            GROUP BY d.id
-            ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
-          `;
-          params = [lifeStageId];
-        }
-
-        const { rows } = await query(sql, params);
-        return res.json({
-          featured: rows.filter(d => d.tier === 'featured'),
-          standard: rows.filter(d => d.tier !== 'featured'),
-          all: rows,
-          matchedCategories: [],
-        });
-      }
-
-      // Режим 3: старый квиз (stage + categories) — обратная совместимость
-      const STAGE_MAP = {
-        planning:   ['gynecology','reproductive_endocrinology','fertility_specialist','planning','andrology','genetics','endocrinology','nutrition','psychology'],
-        pregnancy:  ['gynecology','pregnancy','doula','obstetrics','fetal_medicine','ultrasound','nutrition','psychology','physiotherapy','osteopathy','pelvic_floor'],
-        motherhood: ['pediatrics','breastfeeding','lactation_consultant','child_sleep','nutrition','psychology','pelvic_floor','recovery','physiotherapy','postpartum_support'],
-      };
-      const CATEGORY_MAP = {
-        health: ['gynecology','obstetrics','endocrinology','pediatrics','genetics'],
-        doctor: ['gynecology','obstetrics','doula','fetal_medicine'],
-        nutrition: ['nutrition','functional_medicine'],
-        psychology: ['psychology','sexology','postpartum_support'],
-        recovery: ['recovery','physiotherapy','osteopathy','pelvic_floor','plastic'],
-        breastfeed: ['breastfeeding','lactation_consultant','pediatrics'],
-        planning_eco: ['planning','reproductive_endocrinology','fertility_specialist','gynecology','andrology','genetics'],
-      };
-
-      const stageCats = STAGE_MAP[stage] || [];
-      const userCats  = ((req.body.categories || concerns) || []).flatMap(c => CATEGORY_MAP[c] || []);
-      const allCats   = [...new Set([...stageCats, ...userCats])];
-
-      if (!allCats.length) {
-        const { rows } = await query(`SELECT * FROM doctors WHERE is_active=TRUE AND (active_until IS NULL OR active_until>=CURRENT_DATE) ORDER BY CASE WHEN tier='featured' THEN 0 ELSE 1 END, sort_order DESC LIMIT 50`);
-        return res.json({ featured: rows.filter(d=>d.tier==='featured'), standard: rows.filter(d=>d.tier!=='featured'), all: rows, matchedCategories: [] });
-      }
-
-      const ph = allCats.map((_,i) => `$${i+1}`).join(',');
-      const { rows } = await query(`
-        SELECT d.*, array_agg(DISTINCT dc2.category_slug) FILTER (WHERE dc2.category_slug IS NOT NULL) AS category_slugs
-        FROM doctors d
-        LEFT JOIN doctor_categories dc  ON dc.doctor_id = d.id
-        LEFT JOIN doctor_categories dc2 ON dc2.doctor_id = d.id
-        WHERE d.is_active=TRUE AND (d.active_until IS NULL OR d.active_until>=CURRENT_DATE)
-          AND (dc.category_slug IN (${ph}) OR d.category_slug IN (${ph}))
-        GROUP BY d.id
-        ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
-      `, allCats);
-
-      res.json({
-        featured: rows.filter(d => d.tier === 'featured'),
-        standard: rows.filter(d => d.tier !== 'featured'),
-        all: rows,
-        matchedCategories: allCats,
-      });
-    } catch (err) {
-      console.error(err);
-      res.status(500).json({ error: 'Ошибка подбора' });
     }
   },
 };
@@ -2018,173 +1313,6 @@ ${lead.question ? `<b>Вопрос:</b> ${lead.question}` : ''}
 ${lead.quiz_stage ? `<b>Этап (опросник):</b> ${lead.quiz_stage}` : ''}
   `.trim();
 }
-</file>
-
-<file path="database/migrate_full_text.sql">
--- Запустить один раз:
--- psql -U postgres -d romanstore_gid -f database/migrate_full_text.sql
-
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS full_text TEXT;
-</file>
-
-<file path="database/schema.sql">
--- ================================================================
--- ROMANSTORE — ГИД: схема базы данных PostgreSQL v2
--- Запустить: psql -U postgres -d romanstore_gid -f database/schema.sql
--- ================================================================
-
--- CREATE DATABASE romanstore_gid;  ← выполнять отдельно перед этим файлом
-
--- ===================== КАТЕГОРИИ ВРАЧЕЙ =====================
-CREATE TABLE IF NOT EXISTS categories (
-  id          SERIAL PRIMARY KEY,
-  slug        VARCHAR(50) UNIQUE NOT NULL,
-  name        VARCHAR(100) NOT NULL,
-  description TEXT,
-  sort_order  INTEGER DEFAULT 0,
-  created_at  TIMESTAMP DEFAULT NOW()
-);
-
-INSERT INTO categories (slug, name, sort_order) VALUES
-  ('gynecology',    'Гинекологи',                  1),
-  ('nutrition',     'Нутрициологи',                2),
-  ('psychology',    'Психологи',                   3),
-  ('pediatrics',    'Педиатры',                    4),
-  ('doula',         'Доулы',                       5),
-  ('planning',      'Планирование беременности',   6),
-  ('pregnancy',     'Беременность и роды',         7),
-  ('recovery',      'Восстановление после родов',  8),
-  ('breastfeeding', 'Грудное вскармливание',       9),
-  ('plastic',       'Пластическая хирургия',      10)
-ON CONFLICT (slug) DO NOTHING;
-
--- ===================== ВРАЧИ =====================
-CREATE TABLE IF NOT EXISTS doctors (
-  id                 SERIAL PRIMARY KEY,
-  name               VARCHAR(200) NOT NULL,
-  specialization     VARCHAR(200) NOT NULL,
-  degree             VARCHAR(200),
-  experience         TEXT,
-  photo_url          TEXT,
-  about              TEXT,
-  helps              TEXT[],
-  diagnostics        TEXT,
-  experience_detail  TEXT,
-  education          TEXT,
-  price              VARCHAR(50),
-  category_slug      VARCHAR(50) REFERENCES categories(slug),
-  -- Монетизация: featured = платит больше = выше в списке "Чаще всего обращаются"
-  tier               VARCHAR(20) DEFAULT 'standard',   -- 'featured' | 'standard'
-  active_until       DATE,
-  is_active          BOOLEAN DEFAULT TRUE,
-  sort_order         INTEGER DEFAULT 0,
-  created_at         TIMESTAMP DEFAULT NOW(),
-  updated_at         TIMESTAMP DEFAULT NOW()
-);
-
--- ===================== СТАТЬИ =====================
-CREATE TABLE IF NOT EXISTS articles (
-  id               SERIAL PRIMARY KEY,
-  title            VARCHAR(500) NOT NULL,
-  subtitle         TEXT,
-  tag              VARCHAR(100),
-  excerpt          TEXT,
-  content          TEXT,
-  image_url        TEXT,
-  partner_name     VARCHAR(200),
-  partner_logo_url TEXT,
-  is_active        BOOLEAN DEFAULT TRUE,
-  -- is_featured = true → статья попадает в ленту "Рекомендуем" и "Специально для вас"
-  -- is_featured = false → только на вкладке "Все статьи", не в ленте рекомендаций
-  is_featured      BOOLEAN DEFAULT FALSE,
-  published_at     TIMESTAMP DEFAULT NOW(),
-  created_at       TIMESTAMP DEFAULT NOW()
-);
-
--- Связь статей с категориями
-CREATE TABLE IF NOT EXISTS article_categories (
-  article_id    INTEGER REFERENCES articles(id) ON DELETE CASCADE,
-  category_slug VARCHAR(50) REFERENCES categories(slug),
-  PRIMARY KEY (article_id, category_slug)
-);
-
--- Врачи, рекомендуемые в статье
-CREATE TABLE IF NOT EXISTS article_doctors (
-  article_id INTEGER REFERENCES articles(id) ON DELETE CASCADE,
-  doctor_id  INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
-  PRIMARY KEY (article_id, doctor_id)
-);
-
--- ===================== ОТЗЫВЫ =====================
-CREATE TABLE IF NOT EXISTS reviews (
-  id          SERIAL PRIMARY KEY,
-  doctor_id   INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
-  author_name VARCHAR(200) NOT NULL,
-  rating      DECIMAL(2,1) DEFAULT 5.0,
-  title       VARCHAR(300),
-  text        TEXT NOT NULL,
-  is_visible  BOOLEAN DEFAULT TRUE,
-  created_at  TIMESTAMP DEFAULT NOW()
-);
-
--- ===================== ТОВАРЫ МАГАЗИНА =====================
-CREATE TABLE IF NOT EXISTS products (
-  id          SERIAL PRIMARY KEY,
-  name        VARCHAR(300) NOT NULL,
-  description TEXT,
-  price       VARCHAR(50) NOT NULL,
-  image_url   TEXT,
-  shop_url    TEXT,
-  category    VARCHAR(100),
-  is_active   BOOLEAN DEFAULT TRUE,
-  sort_order  INTEGER DEFAULT 0,
-  created_at  TIMESTAMP DEFAULT NOW()
-);
-
--- Базовые примеры товаров
-INSERT INTO products (name, description, price, category, sort_order) VALUES
-  ('Набор для ухода во время беременности', 'Крем от растяжек + масло для живота + скраб', 'от 1 490 ₽', 'Уход', 1),
-  ('Крем от растяжек', 'Профессиональная формула для интенсивного ухода', 'от 890 ₽', 'Уход', 2),
-  ('Подушка для беременных', 'Ортопедическая подушка U-образной формы', 'от 2 100 ₽', 'Комфорт', 3),
-  ('Витамины для беременных', 'Полный комплекс витаминов для мам', 'от 1 200 ₽', 'Здоровье', 4)
-ON CONFLICT DO NOTHING;
-
--- ===================== ЗАЯВКИ (ЛИДЫ) =====================
-CREATE TABLE IF NOT EXISTS leads (
-  id              SERIAL PRIMARY KEY,
-  first_name      VARCHAR(200),
-  last_name       VARCHAR(200),
-  contact_method  VARCHAR(50),
-  contact         VARCHAR(200) NOT NULL,
-  question        TEXT,
-  doctor_id       INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
-  doctor_name     VARCHAR(200),
-  type            VARCHAR(50) DEFAULT 'book',    -- 'book' | 'question' | 'feedback'
-  status          VARCHAR(50) DEFAULT 'new',     -- 'new' | 'processed' | 'closed'
-  quiz_stage      VARCHAR(50),
-  quiz_categories TEXT[],
-  created_at      TIMESTAMP DEFAULT NOW()
-);
-
--- ===================== ИНДЕКСЫ =====================
-CREATE INDEX IF NOT EXISTS idx_doctors_category  ON doctors(category_slug);
-CREATE INDEX IF NOT EXISTS idx_doctors_active    ON doctors(is_active, active_until);
-CREATE INDEX IF NOT EXISTS idx_doctors_tier      ON doctors(tier, sort_order);
-CREATE INDEX IF NOT EXISTS idx_leads_status      ON leads(status);
-CREATE INDEX IF NOT EXISTS idx_leads_created     ON leads(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_articles_active   ON articles(is_active, published_at DESC);
-CREATE INDEX IF NOT EXISTS idx_articles_featured ON articles(is_featured, published_at DESC);
-CREATE INDEX IF NOT EXISTS idx_reviews_doctor    ON reviews(doctor_id, is_visible);
-CREATE INDEX IF NOT EXISTS idx_products_active   ON products(is_active, sort_order);
-
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS full_text TEXT;
-
--- Создаем таблицу связей, которую безуспешно ищет код
-CREATE TABLE IF NOT EXISTS doctor_categories (
-    doctor_id INT NOT NULL,
-    category_slug VARCHAR(255) NOT NULL,
-    PRIMARY KEY (doctor_id, category_slug)
-);
 </file>
 
 <file path="frontend/assets/icons/Arrowbrown.svg">
@@ -3664,198 +2792,6 @@ async function init() {
 init();
 </file>
 
-<file path="frontend/js/pages/QuizPage.js">
-import { Quiz } from '../components/Quiz.js';
-import { FadeInObserver } from '../components/FadeInObserver.js';
-
-document.addEventListener('DOMContentLoaded', () => {
-  const container = document.getElementById('quiz-container');
-  console.log('container:', container);  // ← добавь эту строку
-  if (container) {
-    new Quiz(container);
-  }
-  new FadeInObserver();
-});
-</file>
-
-<file path="frontend/js/pages/ResultsPage.js">
-import { api } from '../core/Api.js';
-import { DoctorCard } from '../components/DoctorCard.js';
-import { FeaturedCarousel } from '../components/FeaturedCarousel.js';
-import { FadeInObserver } from '../components/FadeInObserver.js';
-
-let currentCategory = '';
-let carousel = null;
-let allDoctors = [];
-
-const LABELS = {
-  gynecology:    'Гинекологи',
-  nutrition:     'Нутрициологи',
-  psychology:    'Психологи',
-  pediatrics:    'Педиатры',
-  doula:         'Доулы',
-  planning:      'Планирование / ЭКО',
-  pregnancy:     'Беременность',
-  recovery:      'Восстановление',
-  breastfeeding: 'Грудное вскармливание',
-  plastic:       'Пластика',
-  reproductive_endocrinology: 'Репродуктологи',
-  fertility_specialist:       'Специалисты по фертильности',
-  andrology:     'Андрологи',
-  genetics:      'Генетики',
-  endocrinology: 'Эндокринологи',
-  obstetrics:    'Акушеры',
-  fetal_medicine:'Пренатальная диагностика',
-  physiotherapy: 'Физиотерапевты',
-  osteopathy:    'Остеопаты',
-  pelvic_floor:  'Тазовое дно',
-  lactation_consultant: 'Консультанты по лактации',
-  child_sleep:   'Сон ребёнка',
-  postpartum_support: 'Поддержка после родов',
-  speech_therapy:'Логопеды',
-  pediatric_neurology: 'Детские неврологи',
-  sexology:      'Сексологи',
-  hematology:    'Гематологи',
-  functional_medicine: 'Функциональная медицина',
-  ultrasound:    'УЗИ специалисты',
-  lactation_prep:'Подготовка к ГВ',
-  childbirth_education: 'Подготовка к родам',
-};
-
-function getDoctorCategories(d) {
-  const fromArray = Array.isArray(d.category_slugs) ? d.category_slugs : [];
-  const fromSlug  = d.category_slug ? [d.category_slug] : [];
-  return [...new Set([...fromArray, ...fromSlug])];
-}
-
-function doctorMatchesCategory(d, cat) {
-  return getDoctorCategories(d).includes(cat);
-}
-
-function renderFeatured(doctors) {
-  const container = document.getElementById('featured-doctors');
-  if (!container) return;
-
-  const featuredAll = doctors.filter(d => d.tier === 'featured');
-  const featuredFiltered = currentCategory
-    ? featuredAll.filter(d => doctorMatchesCategory(d, currentCategory))
-    : featuredAll;
-
-  const list = featuredFiltered.length ? featuredFiltered : featuredAll;
-
-  if (!list.length) {
-    container.innerHTML = '<p style="text-align:center;color:#A89080;padding:24px;font-size:13px;">Нет рекомендованных специалистов</p>';
-    return;
-  }
-
-  carousel = new FeaturedCarousel(
-    container,
-    list,
-    (doctorId) => { location.href = `doctor.html?id=${doctorId}`; }
-  );
-}
-
-function renderAll(doctors) {
-  const container = document.getElementById('all-doctors-list');
-  if (!container) return;
-
-  const filtered = currentCategory
-    ? doctors.filter(d => doctorMatchesCategory(d, currentCategory))
-    : doctors;
-
-  container.innerHTML = filtered.length
-    ? filtered.map(d => DoctorCard.renderListItem(d)).join('')
-    : '<p style="padding:16px;color:#A89080;font-size:13px;">Специалисты не найдены</p>';
-
-  container.querySelectorAll('.doctor-list-item').forEach(item => {
-    item.addEventListener('click', () => {
-      location.href = `doctor.html?id=${item.dataset.doctorId}`;
-    });
-  });
-}
-
-function updateTabs(categories) {
-  ['results-tabs', 'all-doctors-tabs'].forEach(containerId => {
-    const el = document.getElementById(containerId);
-    if (!el) return;
-    const cls = containerId === 'results-tabs' ? 'results-tab' : 'all-doctors-tab';
-    el.innerHTML = categories.map((c, i) =>
-      `<button class="${cls}${i === 0 ? ' active' : ''}" data-category="${c}">${LABELS[c] || c}</button>`
-    ).join('');
-  });
-}
-
-function bindTabs() {
-  document.querySelectorAll('.results-tab, .all-doctors-tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      tab.closest('div').querySelectorAll('button').forEach(t => t.classList.remove('active'));
-      tab.classList.add('active');
-      currentCategory = tab.dataset.category;
-      renderFeatured(allDoctors);
-      renderAll(allDoctors);
-    });
-  });
-}
-
-async function init() {
-  const params   = new URLSearchParams(window.location.search);
-  const stage    = params.get('stage');
-  const cats     = params.get('cats');
-  const category = params.get('category');
-
-  try {
-    let data;
-
-    if (category) {
-      data = await api.post('/quiz/match', { buttonCategory: category });
-      currentCategory = category;
-    } else if (stage && cats) {
-      data = await api.post('/quiz/match', {
-        stage,
-        categories: cats.split(',').filter(Boolean),
-      });
-    } else {
-      data = await api.getDoctors();
-    }
-
-    const featured = data?.featured || [];
-    const standard = data?.standard || [];
-    allDoctors = data?.all || data?.doctors || [...featured, ...standard];
-
-  } catch (e) {
-    console.error('Ошибка загрузки врачей:', e.message);
-    document.getElementById('featured-doctors')?.insertAdjacentHTML(
-      'beforebegin',
-      '<p style="text-align:center;color:#A89080;padding:16px 25px;font-size:13px;">Не удалось загрузить специалистов.</p>'
-    );
-    new FadeInObserver();
-    return;
-  }
-
-  // Вкладки только из реальных категорий врачей
-  const categorySet = new Set();
-  allDoctors.forEach(d => {
-    getDoctorCategories(d).forEach(c => categorySet.add(c));
-  });
-  const categories = [...categorySet];
-
-  if (!currentCategory && categories.length) {
-    currentCategory = categories[0];
-  }
-
-  // Всегда обновляем вкладки — даже если одна категория
-  updateTabs(categories);
-
-  renderFeatured(allDoctors);
-  renderAll(allDoctors);
-  bindTabs();
-
-  new FadeInObserver();
-}
-
-init();
-</file>
-
 <file path="frontend/all-doctors.html">
 <!DOCTYPE html>
 <html lang="ru">
@@ -4067,136 +3003,6 @@ init();
 </html>
 </file>
 
-<file path="frontend/quiz.html">
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Подбор специалиста — ROMANSTORE ГИД</title>
-  <link rel="stylesheet" href="css/reset.css" />
-  <link rel="stylesheet" href="css/variables.css" />
-  <link rel="stylesheet" href="css/main.css" />
-</head>
-<body>
-
-<div class="page-wrapper">
-  <div class="page-content">
-
-    <header class="header">
-      <a href="specialists.html" class="header__logo">Назад</a>
-      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
-    </header>
-
-    <section class="quiz-page">
-      <div class="quiz-page__header">
-        <h1 class="quiz-page__title">Подберём специалиста под вашу ситуацию</h1>
-        <p class="quiz-page__sub">Это займёт меньше минуты</p>
-      </div>
-
-      <!-- Progress -->
-      <div class="quiz-progress">
-        <div class="quiz-progress__dot active"></div>
-        <div class="quiz-progress__dot"></div>
-      </div>
-
-      <!-- Quiz container -->
-      <div id="quiz-container">
-
-        <!-- Slide 1: Stage -->
-        <div class="quiz-slide active" data-step="0" data-multi="false">
-          <div class="quiz-card">
-            <div class="quiz-card__question">На каком этапе вы сейчас?</div>
-            <div class="quiz-options">
-              <div class="quiz-option" data-value="planning">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Я только планирую беременность</span>
-              </div>
-              <div class="quiz-option" data-value="pregnancy">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Я уже беременна</span>
-              </div>
-              <div class="quiz-option" data-value="motherhood">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Я уже Мама</span>
-              </div>
-            </div>
-            <p class="quiz-card__hint">Это поможет точнее подобрать специалистов</p>
-            <button class="btn btn--primary btn--full quiz-next-btn">Далее</button>
-          </div>
-        </div>
-
-        <!-- Slide 2: Categories -->
-        <div class="quiz-slide" data-step="1" data-multi="true">
-          <div class="quiz-card">
-            <div class="quiz-card__question">Что сейчас для вас более важно?</div>
-            <div class="quiz-options">
-              <div class="quiz-option" data-value="health">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Проверить здоровье</span>
-              </div>
-              <div class="quiz-option" data-value="doctor">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Найти врача</span>
-              </div>
-              <div class="quiz-option" data-value="nutrition">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Питание и витамины</span>
-              </div>
-              <div class="quiz-option" data-value="psychology">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Психологическое состояние</span>
-              </div>
-              <div class="quiz-option" data-value="recovery">
-                <div class="quiz-option__radio"></div>
-                <span class="quiz-option__label">Восстановление после родов</span>
-              </div>
-            </div>
-            <p class="quiz-card__hint">Можно выбрать несколько вариантов</p>
-            <button class="btn btn--primary btn--full quiz-next-btn">Далее</button>
-          </div>
-        </div>
-
-      </div><!-- /quiz-container -->
-
-      <!-- Thinking screen -->
-      <div class="quiz-thinking" id="quiz-thinking">
-        <div class="quiz-thinking__card">
-          <h2 class="quiz-thinking__title">Думаем...</h2>
-          <p class="quiz-thinking__sub">Подбираем специалистов под ваш запрос</p>
-          <div class="quiz-thinking__dots">
-            <div class="quiz-thinking__dot"></div>
-            <div class="quiz-thinking__dot"></div>
-            <div class="quiz-thinking__dot"></div>
-          </div>
-        </div>
-      </div>
-
-    </section>
-
-  </div>
-</div>
-
-<footer class="footer">
-  <div class="footer__logo">ROMANSTORE — ГИД</div>
-  <div class="footer__links">
-    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
-    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
-    <a href="consent.html" class="footer__link">Согласие на обработку данных</a>
-  </div>
-  <a href="feedback.html" class="footer__link">Обратная связь</a>
-  <div class="footer__disclaimer">
-    ROMANSTORE — ГИД является информационной платформой и не оказывает медицинские услуги.
-    Все материалы носят ознакомительный характер. Ответственность за медицинские решения несёт специалист.
-  </div>
-  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
-</footer>
-
-<script type="module" src="js/pages/QuizPage.js"></script>
-</body>
-</html>
-</file>
-
 <file path="frontend/results.html">
 <!DOCTYPE html>
 <html lang="ru">
@@ -4256,102 +3062,6 @@ init();
 </footer>
 
 <script type="module" src="js/pages/ResultsPage.js"></script>
-</body>
-</html>
-</file>
-
-<file path="frontend/specialists.html">
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Подбор специалиста — ROMANSTORE ГИД</title>
-  <link rel="stylesheet" href="css/reset.css" />
-  <link rel="stylesheet" href="css/variables.css" />
-  <link rel="stylesheet" href="css/main.css" />
-</head>
-<body>
-
-<div class="page-wrapper">
-  <div class="page-content">
-
-    <header class="header">
-      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
-    </header>
-
-    <section class="specialists-hero">
-      <h1 class="specialists-hero__title">Подбор специалиста — просто!</h1>
-      <p class="specialists-hero__sub">
-        Выберите категорию или пройдите подбор — мы поможем определить, что вам сейчас нужно
-      </p>
-    </section>
-
-    <!-- Categories -->
-    <div class="categories-list" id="categories-list">
-      <a href="results.html?category=planning" class="category-item">Планирование беременности</a>
-      <a href="results.html?category=pregnancy" class="category-item">Беременность и роды</a>
-      <a href="results.html?category=recovery" class="category-item">Восстановление после родов</a>
-      <a href="results.html?category=psychology" class="category-item">Психологическая поддержка</a>
-      <a href="results.html?category=nutrition" class="category-item">Питание и витамины</a>
-      <a href="results.html?category=breastfeeding" class="category-item">Грудное вскармливание и прикорм</a>
-      <a href="results.html?category=child" class="category-item">Здоровье ребёнка</a>
-      <a href="results.html?category=plastic" class="category-item">Пластическая хирургия</a>
-      <a href="results.html?category=other" class="category-item">Одежда и товары</a>
-    </div>
-
-    <!-- Все специалисты -->
-    <div class="all-specialists-btn fade-in">
-      <a href="all-doctors.html" class="btn btn--primary btn--full">
-        Все специалисты
-      </a>
-    </div>
-
-    <!-- Quiz CTA -->
-    <div class="quiz-cta-block fade-in">
-      <h3 class="quiz-cta-block__title">Сделаем выбор вместе?</h3>
-      <p class="quiz-cta-block__sub">
-        Ответьте на несколько вопросов — мы подберём специалистов под вашу ситуацию
-      </p>
-      <a href="quiz.html" class="btn btn--outline btn--full">Пройти подбор</a>
-    </div>
-
-    <!-- Articles for this page -->
-    <section class="articles-preview fade-in" style="margin-top:32px;">
-      <div class="articles-preview__header">
-        <h2 class="articles-preview__title">Специально для вас</h2>
-      </div>
-      <div class="articles-preview__slider" id="specialists-articles">
-        <!-- JS render -->
-      </div>
-    </section>
-
-  </div>
-</div>
-
-<footer class="footer">
-  <div class="footer__logo">ROMANSTORE — ГИД</div>
-  <div class="footer__links">
-    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
-    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
-    <a href="consent.html" class="footer__link">Согласие на обработку данных</a>
-  </div>
-  <div>
-    <div class="footer__social-title">Мы в социальных сетях</div>
-    <div class="footer__links">
-      <a href="#" class="footer__link">Instagram</a>
-      <a href="#" class="footer__link">Telegram</a>
-    </div>
-  </div>
-  <a href="feedback.html" class="footer__link">Обратная связь</a>
-  <div class="footer__disclaimer">
-    ROMANSTORE — ГИД является информационной платформой и не оказывает медицинские услуги.
-    Все материалы носят ознакомительный характер. Ответственность за медицинские решения несёт специалист.
-  </div>
-  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
-</footer>
-
-<script type="module" src="js/pages/SpecialistsPage.js"></script>
 </body>
 </html>
 </file>
@@ -5512,109 +4222,6 @@ export class DoctorCard extends Component {
 }
 </file>
 
-<file path="frontend/js/components/Quiz.js">
-import { Component } from '../core/Component.js';
-import { api } from '../core/Api.js';
-import { toast } from './Toast.js';
-
-export class Quiz extends Component {
-  constructor(selector) {
-    super(selector);
-    this.currentStep = 0;
-    this.answers = { stage: null, categories: [] };
-  }
-
-  init() {
-    this._slides       = Array.from(this.el.querySelectorAll('.quiz-slide'));
-    this._progressDots = Array.from(document.querySelectorAll('.quiz-progress__dot'));
-    this._thinking     = document.getElementById('quiz-thinking');
-
-    this._bindEvents();
-    this._showSlide(0);
-  }
-
-  _bindEvents() {
-    this.delegate('click', '.quiz-option', (e, option) => {
-      const slide = option.closest('.quiz-slide');
-      const isMulti = slide.dataset.multi === 'true';
-      if (isMulti) {
-        option.classList.toggle('selected');
-      } else {
-        slide.querySelectorAll('.quiz-option').forEach(o => o.classList.remove('selected'));
-        option.classList.add('selected');
-      }
-    });
-
-    this.el.addEventListener('click', (e) => {
-      if (e.target.closest('.quiz-next-btn')) {
-        this._handleNext();
-      }
-    });
-  }
-
-  _showSlide(index) {
-    this._slides.forEach((s, i) => s.classList.toggle('active', i === index));
-    this._progressDots.forEach((d, i) => d.classList.toggle('active', i <= index));
-    this.currentStep = index;
-  }
-
-  async _handleNext() {
-    if (!this._slides.length) {
-      console.error('Quiz: слайды не найдены');
-      return;
-    }
-
-    const currentSlide = this._slides[this.currentStep];
-    if (!currentSlide) {
-      console.error('Quiz: текущий слайд не найден, step =', this.currentStep);
-      return;
-    }
-
-    const selected = currentSlide.querySelectorAll('.quiz-option.selected');
-
-    if (selected.length === 0) {
-      // Лёгкое встряхивание слайда
-      currentSlide.style.animation = 'none';
-      currentSlide.offsetHeight;
-      currentSlide.style.animation = '';
-      toast.warn('Пожалуйста, выберите хотя бы один вариант');
-      return;
-    }
-
-    if (this.currentStep === 0) {
-      this.answers.stage = selected[0].dataset.value;
-    } else if (this.currentStep === 1) {
-      this.answers.categories = Array.from(selected).map(o => o.dataset.value);
-    }
-
-    const nextStep = this.currentStep + 1;
-
-    if (nextStep < this._slides.length) {
-      this._showSlide(nextStep);
-    } else {
-      this._slides.forEach(s => s.classList.remove('active'));
-      if (this._thinking) this._thinking.classList.add('active');
-
-      try {
-        await api.post('/quiz/match', {
-          stage:      this.answers.stage,
-          categories: this.answers.categories,
-        });
-
-        const params = new URLSearchParams({
-          stage: this.answers.stage,
-          cats:  this.answers.categories.join(','),
-        });
-        window.location.href = `results.html?${params}`;
-      } catch (e) {
-        if (this._thinking) this._thinking.classList.remove('active');
-        toast.error('Не удалось загрузить результаты. Попробуйте ещё раз.');
-      }
-    }
-  }
-}
-</file>
-
 <file path="frontend/js/pages/DoctorPage.js">
 import { api } from '../core/Api.js';
 import { modal } from '../components/Modal.js';
@@ -5809,39 +4416,105 @@ async function init() {
 init();
 </file>
 
-<file path="frontend/js/pages/SpecialistsPage.js">
-import { api } from '../core/Api.js';
+<file path="frontend/js/pages/QuizPage.js">
+import { Quiz } from '../components/Quiz.js';
 import { FadeInObserver } from '../components/FadeInObserver.js';
 
-async function init() {
-  // Статьи для блока "Специально для вас"
-  const articlesSlider = document.getElementById('specialists-articles');
-  if (articlesSlider) {
-    try {
-      const data = await api.getArticles({ limit: 3, featured: 'true' });
-      const articles = data?.articles || data?.featured || [];
-      articlesSlider.innerHTML = articles.length
-        ? articles.map(a => `
-            <div class="article-card-small" onclick="location.href='article-detail.html?id=${a.id}'">
-              <div class="article-card-small__img" style="background:linear-gradient(135deg,#C4A882,#8B6F5E);height:130px;"></div>
+document.addEventListener('DOMContentLoaded', async () => {
+  const container = document.getElementById('quiz-container');
+  const stagesOptionsContainer = document.getElementById('quiz-options-stages');
+  const concernsOptionsContainer = document.getElementById('quiz-options-concerns');
 
-              <div class="article-card-small__body">
-                <div class="article-card-small__tag">${a.tag || 'Статья'}</div>
-                <div class="article-card-small__title">${a.title}</div>
-                <span class="article-card-small__btn">Подробнее</span>
-              </div>
-            </div>
-          `).join('')
-        : '<p style="padding:0 20px;color:#A89080;font-size:13px;">Скоро здесь появятся статьи</p>';
-    } catch (e) {
-      console.error('Ошибка загрузки статей:', e.message);
+  if (!container) return;
+
+  try {
+    // 1. Загружаем список врачей, чтобы вытащить из них живые варианты ответов
+    const response = await fetch('/api/doctors');
+    if (!response.ok) throw new Error('Не удалось загрузить врачей');
+    const data = await response.json();
+    const doctors = data.doctors || [];
+
+    // --- РЕНДЕР 1-ГО ВОПРОСА (ЭТАПЫ + "ДРУГОЕ") ---
+    if (stagesOptionsContainer) {
+      // Собираем все ID этапов из базы, чтобы знать точные ID для "Планирую", "Беременна", "Мама"
+      const stageMap = new Map(); // имя -> id
+      doctors.forEach(d => {
+        if (d.life_stage_ids && d.life_stage_names) {
+          d.life_stage_ids.forEach((id, idx) => {
+            stageMap.set(d.life_stage_names[idx].toLowerCase().trim(), id);
+          });
+        }
+      });
+
+      // Наши 4 неизменных этапа
+      const hardcodedStages = [
+        { label: 'Я только планирую беременность', searchName: 'планирую', fallbackValue: 'planning' },
+        { label: 'Я уже беременна', searchName: 'беременна', fallbackValue: 'pregnancy' },
+        { label: 'Я уже Мама', searchName: 'мама', fallbackValue: 'motherhood' },
+        { label: 'Другое', searchName: 'другое', fallbackValue: 'other' }
+      ];
+
+      stagesOptionsContainer.innerHTML = hardcodedStages.map(stage => {
+        // Ищем реальный ID этапа из базы данных по ключевому слову
+        let actualValue = stage.fallbackValue;
+        for (let [name, id] of stageMap.entries()) {
+          if (name.includes(stage.searchName)) {
+            actualValue = id;
+            break;
+          }
+        }
+
+        return `
+          <div class="quiz-option" data-value="${actualValue}">
+            <div class="quiz-option__radio"></div>
+            <span class="quiz-option__label">${stage.label}</span>
+          </div>
+        `;
+      }).join('');
     }
+
+    // --- РЕНДЕР 2-ГО ВОПРОСА (ВАРИАНТЫ ОТВЕТОВ КВИЗА) ---
+    if (concernsOptionsContainer) {
+      const activeConcerns = new Map(); // id -> name
+
+      // Вытаскиваем только те варианты ответов, которые проставлены у реальных врачей
+      doctors.forEach(doctor => {
+        if (doctor.quiz_concern_ids && doctor.quiz_concern_names) {
+          doctor.quiz_concern_ids.forEach((id, index) => {
+            const name = doctor.quiz_concern_names[index];
+            if (id && name) {
+              activeConcerns.set(id, name); // Map гарантирует уникальность
+            }
+          });
+        }
+      });
+
+      if (activeConcerns.size > 0) {
+        concernsOptionsContainer.innerHTML = Array.from(activeConcerns.entries()).map(([id, name]) => `
+          <div class="quiz-option" data-value="${id}">
+            <div class="quiz-option__radio"></div>
+            <span class="quiz-option__label">${name}</span>
+          </div>
+        `).join('');
+      } else {
+        concernsOptionsContainer.innerHTML = '<p style="color:#A89080; font-size:14px; padding:10px 0;">Нет доступных вариантов вопросов. Добавьте их врачам в админке.</p>';
+      }
+    }
+
+    // 2. Инициализируем сам Квиз только ПОСЛЕ того, как варианты вставились в HTML
+    console.log('Инициализация квиза с динамическими данными');
+    new Quiz(container);
+
+  } catch (error) {
+    console.error('Ошибка подготовки динамического квиза:', error);
+    if (concernsOptionsContainer) {
+      concernsOptionsContainer.innerHTML = '<p style="color:red;">Ошибка загрузки вопросов квиза</p>';
+    }
+    new Quiz(container);
   }
 
   new FadeInObserver();
-}
-
-init();
+});
 </file>
 
 <file path="frontend/agreement.html">
@@ -6280,6 +4953,780 @@ submitBtn.addEventListener('click', async () => {
 </html>
 </file>
 
+<file path="frontend/quiz.html">
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Подбор специалиста — ROMANSTORE ГИД</title>
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+
+<div class="page-wrapper">
+  <div class="page-content">
+
+    <header class="header">
+      <a href="specialists.html" class="header__logo">Назад</a>
+      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
+    </header>
+
+    <section class="quiz-page">
+      <div class="quiz-page__header">
+        <h1 class="quiz-page__title">Подберём специалиста под вашу ситуацию</h1>
+        <p class="quiz-page__sub">Это займёт меньше минуты</p>
+      </div>
+
+      <div class="quiz-progress">
+        <div class="quiz-progress__dot active"></div>
+        <div class="quiz-progress__dot"></div>
+      </div>
+
+      <div id="quiz-container">
+
+        <div class="quiz-slide active" data-step="0" data-multi="false">
+          <div class="quiz-card">
+            <div class="quiz-card__question">На каком этапе вы сейчас?</div>
+            
+            <div class="quiz-options" id="quiz-options-stages"></div>
+            
+            <p class="quiz-card__hint">Это поможет точнее подобрать специалистов</p>
+            <button class="btn btn--primary btn--full quiz-next-btn">Далее</button>
+          </div>
+        </div>
+
+        <div class="quiz-slide" data-step="1" data-multi="true">
+          <div class="quiz-card">
+            <div class="quiz-card__question">Что сейчас для вас более важно?</div>
+            
+            <div class="quiz-options" id="quiz-options-concerns"></div>
+            
+            <p class="quiz-card__hint">Можно выбрать несколько вариантов</p>
+            <button class="btn btn--primary btn--full quiz-next-btn">Далее</button>
+          </div>
+        </div>
+
+      </div><div class="quiz-thinking" id="quiz-thinking">
+        <div class="quiz-thinking__card">
+          <h2 class="quiz-thinking__title">Думаем...</h2>
+          <p class="quiz-thinking__sub">Подбираем специалистов под ваш запрос</p>
+          <div class="quiz-thinking__dots">
+            <div class="quiz-thinking__dot"></div>
+            <div class="quiz-thinking__dot"></div>
+            <div class="quiz-thinking__dot"></div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="footer__logo">ROMANSTORE — ГИД</div>
+  <div class="footer__links">
+    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
+    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
+    <a href="consent.html" class="footer__link">Согласие на обработку данных</a>
+  </div>
+  <a href="feedback.html" class="footer__link">Обратная связь</a>
+  <div class="footer__disclaimer">
+    ROMANSTORE — ГИД является информационной платформой и не оказывает медицинские услуги.
+    Все материалы носят ознакомительный характер. Ответственность за медицинские решения несёт специалист.
+  </div>
+  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
+</footer>
+
+<script type="module" src="js/pages/QuizPage.js"></script>
+</body>
+</html>
+</file>
+
+<file path="frontend/specialists.html">
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Подбор специалиста — ROMANSTORE ГИД</title>
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+
+<div class="page-wrapper">
+  <div class="page-content">
+
+    <header class="header">
+      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
+    </header>
+
+    <section class="specialists-hero">
+      <h1 class="specialists-hero__title">Подбор специалиста — просто!</h1>
+      <p class="specialists-hero__sub">
+        Выберите категорию или пройдите подбор — мы поможем определить, что вам сейчас нужно
+      </p>
+    </section>
+
+    <!-- Categories -->
+    <div class="categories-list" id="categories-list"></div>
+
+    <!-- Все специалисты -->
+    <div class="all-specialists-btn fade-in">
+      <a href="all-doctors.html" class="btn btn--primary btn--full">
+        Все специалисты
+      </a>
+    </div>
+
+    <!-- Quiz CTA -->
+    <div class="quiz-cta-block fade-in">
+      <h3 class="quiz-cta-block__title">Сделаем выбор вместе?</h3>
+      <p class="quiz-cta-block__sub">
+        Ответьте на несколько вопросов — мы подберём специалистов под вашу ситуацию
+      </p>
+      <a href="quiz.html" class="btn btn--outline btn--full">Пройти подбор</a>
+    </div>
+
+    <!-- Articles for this page -->
+    <section class="articles-preview fade-in" style="margin-top:32px;">
+      <div class="articles-preview__header">
+        <h2 class="articles-preview__title">Специально для вас</h2>
+      </div>
+      <div class="articles-preview__slider" id="specialists-articles">
+        <!-- JS render -->
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="footer__logo">ROMANSTORE — ГИД</div>
+  <div class="footer__links">
+    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
+    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
+    <a href="consent.html" class="footer__link">Согласие на обработку данных</a>
+  </div>
+  <div>
+    <div class="footer__social-title">Мы в социальных сетях</div>
+    <div class="footer__links">
+      <a href="#" class="footer__link">Instagram</a>
+      <a href="#" class="footer__link">Telegram</a>
+    </div>
+  </div>
+  <a href="feedback.html" class="footer__link">Обратная связь</a>
+  <div class="footer__disclaimer">
+    ROMANSTORE — ГИД является информационной платформой и не оказывает медицинские услуги.
+    Все материалы носят ознакомительный характер. Ответственность за медицинские решения несёт специалист.
+  </div>
+  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
+</footer>
+
+<script type="module" src="js/pages/SpecialistsPage.js"></script>
+</body>
+</html>
+</file>
+
+<file path="admin/doctors.html">
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Врачи — Админка</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+  <style>
+    .tags-input { display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-height:40px; border:1px solid #E8D5C0; border-radius:10px; padding:6px 10px; background:#fff; }
+    .tags-input .tag { background:#F0E8DF; border-radius:20px; padding:3px 10px; font-size:12px; display:flex; align-items:center; gap:6px; color:#3D2B1F; }
+    .tags-input .tag button { background:none; border:none; cursor:pointer; color:#8B6F5E; font-size:13px; padding:0; line-height:1; }
+    .tags-add-row { display:flex; gap:8px; margin-top:6px; }
+    .tags-add-row input { flex:1; border:1px solid #E8D5C0; border-radius:8px; padding:6px 10px; font-size:13px; font-family:inherit; }
+    .tags-add-row button { background:#8B6F5E; color:#fff; border:none; border-radius:8px; padding:6px 12px; font-size:12px; cursor:pointer; white-space:nowrap; }
+    .tags-add-row button:hover { background:#6B5040; }
+    .checkbox-group { display:flex; flex-direction:column; gap:8px; }
+    .checkbox-item { display:flex; align-items:center; gap:8px; font-size:13px; color:#3D2B1F; cursor:pointer; }
+    .checkbox-item input { accent-color:#8B6F5E; width:16px; height:16px; cursor:pointer; }
+    .section-label { font-size:11px; font-weight:700; color:#A89080; text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; }
+  </style>
+</head>
+<body>
+<div class="admin-layout">
+  <div class="sidebar" id="sidebar"></div>
+  <div class="main-content">
+    <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div class="page-title">Врачи</div>
+        <div class="page-subtitle">Управление специалистами платформы</div>
+      </div>
+      <button class="btn-primary" style="width:auto;" onclick="openAddModal()">+ Добавить врача</button>
+    </div>
+
+    <div class="table-card">
+      <div id="doctors-count" style="font-size:13px;color:#A89080;margin-bottom:16px;"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Фото</th><th>Имя</th><th>Специализация</th>
+              <th>Этапы</th><th>Slug</th><th>Тариф</th><th>Статус</th><th>Действия</th>
+            </tr>
+          </thead>
+          <tbody id="doctors-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="doctor-modal">
+  <div class="modal" style="max-height:92vh;overflow-y:auto;max-width:680px;">
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <div class="modal-title" id="modal-title">Добавить врача</div>
+    <div id="modal-error" class="error-msg"></div>
+    <input type="hidden" id="d-id" />
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">ФИО *</label>
+        <input class="form-input" id="d-name" placeholder="Иванова Елена Николаевна" />
+      </div>
+      <div class="form-group" style="display:none;">
+        <input type="hidden" id="d-spec" value="Врач" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Учёная степень</label>
+        <input class="form-input" id="d-degree" placeholder="Доктор медицинских наук" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Опыт</label>
+        <input class="form-input" id="d-exp" placeholder="14 лет практики" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Стоимость консультации</label>
+        <input class="form-input" id="d-price" placeholder="2 800 ₽" />
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Ссылка на фото</label>
+        <input class="form-input" id="d-photo" placeholder="https://..." />
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">О враче</label>
+        <textarea class="form-input" id="d-about" rows="3" placeholder="Краткое описание..."></textarea>
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Направления помощи <span style="font-weight:400;color:#A89080;font-size:11px;">через запятую</span></label>
+        <input class="form-input" id="d-helps" placeholder="планирование беременности, ЭКО, ведение беременности" />
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Диагностика</label>
+        <textarea class="form-input" id="d-diag" rows="2"></textarea>
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Образование</label>
+        <textarea class="form-input" id="d-edu" rows="2"></textarea>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label">Тариф</label>
+        <select class="form-input" id="d-tier">
+          <option value="featured">⭐ Featured (вверху)</option>
+          <option value="standard" selected>Standard (обычный)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Активен до</label>
+        <input class="form-input" type="date" id="d-active-until" />
+      </div>
+
+      <div class="form-group" style="grid-column:1/-1">
+        <div class="section-label">На каком этапе поможет</div>
+        <div class="checkbox-group" id="life-stages-checkboxes">
+          </div>
+      </div>
+
+      <div class="form-group" style="grid-column:1/-1">
+        <div class="section-label">Категории (Тематические разделы)</div>
+        <div class="tags-input" id="categories-tags"></div>
+        <div class="tags-add-row">
+          <select id="category-select" class="form-input" style="flex:1;margin:0;">
+            <option value="">Выбрать существующую...</option>
+          </select>
+          <button onclick="addCategoryFromSelect()">Добавить</button>
+        </div>
+        <div class="tags-add-row" style="margin-top:4px;">
+          <input id="category-new-input" type="text" placeholder="Или создать новую категорию..." />
+          <button onclick="addCategoryNew()">+ Создать</button>
+        </div>
+      </div>
+
+      <div class="form-group" style="grid-column:1/-1">
+        <div class="section-label">Профессии / Специальности</div>
+        <div class="tags-input" id="specializations-tags"></div>
+        <div class="tags-add-row">
+          <select id="spec-select" class="form-input" style="flex:1;margin:0;">
+            <option value="">Выбрать из существующих...</option>
+          </select>
+          <button onclick="addSpecFromSelect()">Добавить</button>
+        </div>
+        <div class="tags-add-row" style="margin-top:4px;">
+          <input type="text" id="spec-new-input" placeholder="Или написать новую..." />
+          <button onclick="addSpecNew()">+ Создать</button>
+        </div>
+      </div>
+
+      <div class="form-group" style="grid-column:1/-1">
+        <div class="section-label">SLUG (Технические ключи)</div>
+        <div class="tags-input" id="slugs-tags"></div>
+        <div class="tags-add-row">
+          <select id="slug-select" class="form-input" style="flex:1;margin:0;">
+            <option value="">Выбрать из существующих...</option>
+          </select>
+          <button onclick="addSlugFromSelect()">Добавить</button>
+        </div>
+        <div class="tags-add-row" style="margin-top:4px;">
+          <input type="text" id="slug-new-input" placeholder="Или создать новый slug..." />
+          <button onclick="addSlugNew()">+ Создать</button>
+        </div>
+      </div>
+     
+
+      <div class="form-group" style="grid-column:1/-1">
+        <div class="section-label">Что важно — варианты ответа квиза</div>
+        <div class="tags-input" id="concerns-tags"></div>
+        <div class="tags-add-row">
+          <select id="concern-select" class="form-input" style="flex:1;margin:0;">
+            <option value="">Выбрать из существующих...</option>
+          </select>
+          <button onclick="addConcernFromSelect()">Добавить</button>
+        </div>
+        <div class="tags-add-row" style="margin-top:4px;">
+          <input type="text" id="concern-new-input" placeholder="Или написать новый вариант..." />
+          <button onclick="addConcernNew()">+ Создать</button>
+        </div>
+      </div>
+
+    </div>
+
+    <button class="btn-primary" style="margin-top:16px;" onclick="saveDoctor()">Сохранить</button>
+  </div>
+</div>
+
+<script type="module">
+import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
+if (!guardAdmin()) throw new Error('not auth');
+document.getElementById('sidebar').innerHTML = sidebarHTML('doctors');
+
+// Состояние выбранных элементов (Исправление №2)
+let selectedCategories = []; // [{slug, name}]
+let selectedSpecs    = []; // [{id, name}]
+let selectedConcerns = []; // [{id, name}]
+
+let allCategories = [];
+let allSpecs    = [];
+let allConcerns = [];
+let allLifeStages = [];
+
+// ── Загрузка справочников ────────────────────────────────────────
+async function loadDictionaries() {
+  // Запрашиваем 4 справочника параллельно (Исправление №3)
+  const [lsData, catData, spData, qcData] = await Promise.all([
+    adminApi.req('GET', '/dictionary/life-stages'),
+    adminApi.req('GET', '/dictionary/categories'),
+    adminApi.req('GET', '/dictionary/specializations'),
+    adminApi.req('GET', '/dictionary/quiz-concerns'),
+  ]);
+
+  allLifeStages = lsData?.life_stages || [];
+  allCategories = catData?.categories || [];
+  allSpecs      = spData?.specializations || [];
+  allConcerns   = qcData?.quiz_concerns || [];
+
+  // Рендер чекбоксов этапов
+  document.getElementById('life-stages-checkboxes').innerHTML = allLifeStages.map(ls => `
+    <label class="checkbox-item">
+      <input type="checkbox" name="life_stage" value="${ls.id}" />
+      ${ls.name}
+    </label>
+  `).join('');
+
+  // Заполняем select категорий (Исправление №4)
+  const catSel = document.getElementById('category-select');
+  catSel.innerHTML = '<option value="">Выбрать существующую...</option>' +
+    allCategories.map(c => `<option value="${c.slug}" data-name="${c.name}">${c.name}</option>`).join('');
+
+  // Заполняем select профессий
+  const specSel = document.getElementById('spec-select');
+  specSel.innerHTML = '<option value="">Выбрать из существующих...</option>' +
+    allSpecs.map(s => `<option value="${s.id}" data-name="${s.name}">${s.name}</option>`).join('');
+
+  // Заполняем select квиза
+  const concSel = document.getElementById('concern-select');
+  concSel.innerHTML = '<option value="">Выбрать из существующих...</option>' +
+    allConcerns.map(c => `<option value="${c.id}" data-name="${c.name}">${c.name}</option>`).join('');
+}
+
+// ── Рендер тегов ────────────────────────────────────────────────
+window.renderTags = function(containerId, items, removeCallback) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = items.map((item, i) => `
+    <span class="tag">${item.name}<button onclick="${removeCallback}(${i})" title="Удалить">✕</button></span>
+  `).join('');
+}
+
+// ── Категории (Исправление №5) ───────────────────────────────────
+window.addCategoryFromSelect = () => {
+  const sel = document.getElementById('category-select');
+  const slug = sel.value;
+  const name = sel.selectedOptions[0]?.dataset.name;
+  if (!slug || !name) return;
+  if (!selectedCategories.find(c => c.slug === slug)) {
+    selectedCategories.push({ slug, name });
+    renderTags('categories-tags', selectedCategories, 'removeCategory');
+  }
+  sel.value = '';
+};
+
+window.removeCategory = (i) => {
+  selectedCategories.splice(i, 1);
+  renderTags('categories-tags', selectedCategories, 'removeCategory');
+};
+
+window.addCategoryNew = async () => {
+  const input = document.getElementById('category-new-input');
+  const name  = input.value.trim();
+  if (!name) return;
+  const res = await adminApi.req('POST', '/admin/dictionary/categories', { name });
+  if (res?.category) {
+    const c = res.category;
+    allCategories.push(c);
+    document.getElementById('category-select').innerHTML +=
+      `<option value="${c.slug}" data-name="${c.name}">${c.name}</option>`;
+    if (!selectedCategories.find(x => x.slug === c.slug)) {
+      selectedCategories.push({ slug: c.slug, name: c.name });
+      renderTags('categories-tags', selectedCategories, 'removeCategory');
+    }
+    input.value = '';
+  }
+};
+
+// ── Профессии ────────────────────────────────────────────────────
+window.addSpecFromSelect = () => {
+  const sel = document.getElementById('spec-select');
+  const id   = parseInt(sel.value);
+  const name = sel.selectedOptions[0]?.dataset.name;
+  if (!id || !name) return;
+  if (!selectedSpecs.find(s => s.id === id)) {
+    selectedSpecs.push({ id, name });
+    renderTags('specializations-tags', selectedSpecs, 'removeSpec');
+  }
+  sel.value = '';
+};
+
+window.addSpecNew = async () => {
+  const input = document.getElementById('spec-new-input');
+  const name  = input.value.trim();
+  if (!name) return;
+  const res = await adminApi.req('POST', '/admin/dictionary/specializations', { name });
+  if (res?.specialization) {
+    const s = res.specialization;
+    allSpecs.push(s);
+    document.getElementById('spec-select').innerHTML +=
+      `<option value="${s.id}" data-name="${s.name}">${s.name}</option>`;
+    if (!selectedSpecs.find(x => x.id === s.id)) {
+      selectedSpecs.push({ id: s.id, name: s.name });
+      renderTags('specializations-tags', selectedSpecs, 'removeSpec');
+    }
+    input.value = '';
+  }
+};
+
+window.removeSpec = (i) => {
+  selectedSpecs.splice(i, 1);
+  renderTags('specializations-tags', selectedSpecs, 'removeSpec');
+};
+
+//--------SLUG-----------
+
+// Состояние (добавь к остальным переменным в начале скрипта)
+let selectedSlugs = []; 
+let allSlugs = []; // Если загружаешь список с сервера
+
+// ── Логика SLUG ──────────────────────────────────────────────────
+
+window.addSlugFromSelect = () => {
+  const sel = document.getElementById('slug-select');
+  const slugValue = sel.value;
+  if (!slugValue) return;
+  
+  if (!selectedSlugs.find(s => s.name === slugValue)) {
+    selectedSlugs.push({ name: slugValue }); // В данном случае slug и есть name
+    renderTags('slugs-tags', selectedSlugs, 'removeSlug');
+  }
+  sel.value = '';
+};
+
+window.addSlugNew = async () => {
+  const input = document.getElementById('slug-new-input');
+  const slugValue = input.value.trim().toLowerCase(); // Slug всегда в нижнем регистре
+  if (!slugValue) return;
+
+  // Если нужно сохранять на сервер сразу:
+  // const res = await adminApi.req('POST', '/admin/dictionary/slugs', { name: slugValue });
+  
+  if (!selectedSlugs.find(s => s.name === slugValue)) {
+    selectedSlugs.push({ name: slugValue });
+    renderTags('slugs-tags', selectedSlugs, 'removeSlug');
+  }
+  input.value = '';
+};
+
+window.removeSlug = (i) => {
+  selectedSlugs.splice(i, 1);
+  renderTags('slugs-tags', selectedSlugs, 'removeSlug');
+};
+
+// ── Квиз-варианты ────────────────────────────────────────────────
+window.addConcernFromSelect = () => {
+  const sel  = document.getElementById('concern-select');
+  const id   = parseInt(sel.value);
+  const name = sel.selectedOptions[0]?.dataset.name;
+  if (!id || !name) return;
+  if (!selectedConcerns.find(c => c.id === id)) {
+    selectedConcerns.push({ id, name });
+    renderTags('concerns-tags', selectedConcerns, 'removeConcern');
+  }
+  sel.value = '';
+};
+
+window.addConcernNew = async () => {
+  const input = document.getElementById('concern-new-input');
+  const name  = input.value.trim();
+  if (!name) return;
+  const res = await adminApi.req('POST', '/admin/dictionary/quiz-concerns', { name });
+  if (res?.quiz_concern) {
+    const c = res.quiz_concern;
+    allConcerns.push(c);
+    document.getElementById('concern-select').innerHTML +=
+      `<option value="${c.id}" data-name="${c.name}">${c.name}</option>`;
+    if (!selectedConcerns.find(x => x.id === c.id)) {
+      selectedConcerns.push({ id: c.id, name: c.name });
+      renderTags('concerns-tags', selectedConcerns, 'removeConcern');
+    }
+    input.value = '';
+  }
+};
+
+window.removeConcern = (i) => {
+  selectedConcerns.splice(i, 1);
+  renderTags('concerns-tags', selectedConcerns, 'removeConcern');
+};
+
+// ── Таблица врачей ───────────────────────────────────────────────
+async function load() {
+  const data = await adminApi.getDoctors();
+  const doctors = data?.doctors || [];
+  document.getElementById('doctors-count').textContent =
+    `Всего: ${doctors.length} (Featured: ${doctors.filter(d => d.tier === 'featured').length})`;
+
+  const tbody = document.getElementById('doctors-tbody');
+  if (!doctors.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#A89080;padding:32px;">Врачей пока нет</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = doctors.map(d => `
+    <tr>
+      <td>${d.photo_url
+        ? `<img src="${d.photo_url}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;">`
+        : '<div style="width:40px;height:40px;border-radius:50%;background:#F0E8DF;display:flex;align-items:center;justify-content:center;font-size:18px;">👩‍⚕️</div>'
+      }</td>
+      <td><b>${d.name}</b></td>
+      <td>${d.specialization || '—'}</td>
+      <td style="font-size:12px;color:#A89080;">${(d.life_stage_names || []).filter(Boolean).join(', ') || '—'}</td>
+      <td style="font-size:11px;color:#A89080;">${(d.slugs || []).filter(Boolean).join(', ') || '—'}</td>
+      <td><span class="badge ${d.tier === 'featured' ? 'badge-featured' : 'badge-standard'}">
+        ${d.tier === 'featured' ? '⭐ Featured' : 'Standard'}
+      </span></td>
+      <td><span class="badge ${d.is_active ? 'badge-featured' : 'badge-standard'}">
+        ${d.is_active ? 'Активен' : 'Скрыт'}
+      </span></td>
+      <td style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(d).replace(/'/g,"&#39;")})'>Ред.</button>
+        <button class="btn-delete" onclick="deleteDoctor(${d.id})">Удалить</button>
+      </td>
+    </tr>
+  `).join('');
+
+}
+
+// ── Форма ────────────────────────────────────────────────────────
+function clearForm() {
+  ['d-name','d-degree','d-price','d-exp','d-photo','d-about','d-helps','d-diag','d-edu'].forEach(
+    id => document.getElementById(id).value = ''
+  );
+  document.getElementById('d-spec').value = 'Врач'; // Значение по умолчанию
+  document.getElementById('d-tier').value = 'standard';
+  document.getElementById('d-active-until').value = '';
+  document.getElementById('d-id').value = '';
+  document.getElementById('modal-error').textContent = '';
+  
+  // Сбрасываем чекбоксы
+  document.querySelectorAll('input[name="life_stage"]').forEach(cb => cb.checked = false);
+  
+  // Сбрасываем теги (Исправление №6)
+  selectedCategories = [];
+  selectedSpecs    = [];
+  selectedSlugs = [];
+  selectedConcerns = [];
+  renderTags('categories-tags', selectedCategories, 'removeCategory');
+  renderTags('specializations-tags', selectedSpecs, 'removeSpec');
+  renderTags('concerns-tags', selectedConcerns, 'removeConcern');
+  renderTags('slugs-tags', selectedSlugs, 'removeSlug');
+}
+
+window.openAddModal = () => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Добавить врача';
+  document.getElementById('doctor-modal').classList.add('active');
+};
+
+window.openEditModal = (d) => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Редактировать врача';
+  document.getElementById('d-id').value      = d.id;
+  document.getElementById('d-name').value    = d.name || '';
+  document.getElementById('d-spec').value    = d.specialization || 'Врач';
+  document.getElementById('d-degree').value  = d.degree || '';
+  document.getElementById('d-price').value   = d.price || '';
+  document.getElementById('d-exp').value     = d.experience || '';
+  document.getElementById('d-photo').value   = d.photo_url || '';
+  document.getElementById('d-about').value   = d.about || '';
+  document.getElementById('d-helps').value   = (d.helps || []).join(', ');
+  document.getElementById('d-diag').value    = d.diagnostics || '';
+  document.getElementById('d-edu').value     = d.education || '';
+  document.getElementById('d-tier').value    = d.tier || 'standard';
+  document.getElementById('d-active-until').value = d.active_until
+    ? new Date(d.active_until).toISOString().split('T')[0] : '';
+
+  // Проставляем чекбоксы этапов жизни
+  if (Array.isArray(d.life_stage_ids)) {
+    d.life_stage_ids.forEach(id => {
+      const cb = document.querySelector(`input[name="life_stage"][value="${id}"]`);
+      if (cb) cb.checked = true;
+    });
+  }
+
+  // Восстанавливаем сохраненные категории из бэкенда (Исправление №8)
+  if (Array.isArray(d.category_slugs) && d.category_slugs.length > 0) {
+    selectedCategories = d.category_slugs.map((slug, index) => {
+      const name = d.category_names?.[index] || slug;
+      return { slug, name };
+    });
+    renderTags('categories-tags', selectedCategories, 'removeCategory');
+  }
+
+  // Восстанавливаем сохраненные профессии
+  if (Array.isArray(d.specialization_ids) && d.specialization_ids.length > 0) {
+    selectedSpecs = d.specialization_ids.map((id, index) => {
+      const name = d.specialization_names?.[index] || 'Профессия';
+      return { id: parseInt(id), name };
+    });
+    renderTags('specializations-tags', selectedSpecs, 'removeSpec');
+  }
+
+  // Пример, если у тебя массив слагов приходит в объекте d
+  if (Array.isArray(d.slugs)) {
+    selectedSlugs = d.slugs.map(s => ({ name: s }));
+    renderTags('slugs-tags', selectedSlugs, 'removeSlug');
+  }
+
+  // Восстанавливаем сохраненные варианты ответа квиза
+  if (Array.isArray(d.quiz_concern_ids) && d.quiz_concern_ids.length > 0) {
+    selectedConcerns = d.quiz_concern_ids.map((id, index) => {
+      const name = d.quiz_concern_names?.[index] || 'Вариант';
+      return { id: parseInt(id), name };
+    });
+    renderTags('concerns-tags', selectedConcerns, 'removeConcern');
+  }
+
+  document.getElementById('doctor-modal').classList.add('active');
+};
+
+window.closeModal = () => document.getElementById('doctor-modal').classList.remove('active');
+
+window.saveDoctor = async () => {
+  alert("SAVE CLICK");
+
+  console.log("CREATE DOCTOR");
+  const name = document.getElementById('d-name').value.trim();
+  if (!name) {
+    document.getElementById('modal-error').textContent = 'ФИО обязательно';
+    return;
+  }
+
+  const helpsRaw = document.getElementById('d-helps').value;
+  const helps    = helpsRaw ? helpsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+
+  // Собираем выбранные этапы
+  const lifeStageIds = Array.from(document.querySelectorAll('input[name="life_stage"]:checked'))
+    .map(cb => parseInt(cb.value));
+
+  // Формируем payload для отправки (Исправление №7)
+  const payload = {
+    name, 
+    specialization: document.getElementById('d-spec').value,
+    degree:          document.getElementById('d-degree').value.trim() || null,
+    price:           document.getElementById('d-price').value.trim() || null,
+    experience:      document.getElementById('d-exp').value.trim() || null,
+    photo_url:       document.getElementById('d-photo').value.trim() || null,
+    about:           document.getElementById('d-about').value.trim() || null,
+    helps:           helps.length ? helps : null,
+    diagnostics:     document.getElementById('d-diag').value.trim() || null,
+    education:       document.getElementById('d-edu').value.trim() || null,
+    tier:            document.getElementById('d-tier').value,
+    active_until:    document.getElementById('d-active-until').value || null,
+    is_active:       true,
+    category_slugs:  selectedCategories.map(c => c.slug).filter(slug => slug && slug !== '--'), // Передаем слаги категорий бэкенду
+    life_stage_ids:  lifeStageIds,
+    specialization_ids:   selectedSpecs.map(s => s.id),
+    quiz_concern_ids:     selectedConcerns.map(c => c.id),
+    slugs:           selectedSlugs.map(s => s.name),
+  };
+
+  const editId = document.getElementById('d-id').value;
+  console.log(payload);
+
+  const res = editId
+    ? await adminApi.updateDoctor(editId, payload)
+    : await adminApi.createDoctor(payload);
+
+    console.log(res);
+
+  if (res?.doctor) { closeModal(); load(); }
+  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка сохранения';
+};
+
+window.deleteDoctor = async (id) => {
+  if (!confirm('Скрыть врача с сайта?')) return;
+  await adminApi.deleteDoctor(id);
+  load();
+};
+
+// ── Старт ────────────────────────────────────────────────────────
+await loadDictionaries();
+load();
+</script>
+</body>
+</html>
+</file>
+
 <file path="backend/controllers/articlesController.js">
 import { query } from '../config/db.js';
 
@@ -6510,84 +5957,6 @@ export const leadsController = {
     }
   },
 };
-</file>
-
-<file path="backend/routes/index.js">
-import { Router } from 'express';
-import { doctorsController }    from '../controllers/doctorsController.js';
-import { articlesController }   from '../controllers/articlesController.js';
-import { leadsController }      from '../controllers/leadsController.js';
-import { quizController }       from '../controllers/quizController.js';
-import { adminController }      from '../controllers/adminController.js';
-import { reviewsController }    from '../controllers/reviewsController.js';
-import { productsController }   from '../controllers/productsController.js';
-import { dictionaryController } from '../controllers/dictionaryController.js';
-import { adminAuth }            from '../middleware/adminAuth.js';
-import {
-  validateLead, validateLeadStatus,
-  validateDoctor, validateArticle, validateReview,
-} from '../middleware/validate.js';
-
-const router = Router();
-
-// ── Public ────────────────────────────────────────────────────────
-router.get('/doctors',           doctorsController.getAll);
-router.get('/doctors/:id',       doctorsController.getById);
-
-router.get('/articles',          articlesController.getAll);
-router.get('/articles/:id',      articlesController.getById);
-
-router.get('/reviews',           reviewsController.getPublic);
-router.get('/reviews/:id',       reviewsController.getById);
-
-router.get('/products',          productsController.getAll);
-
-// Справочники (публичные — нужны квизу и фронту)
-router.get('/dictionary/life-stages',      dictionaryController.getLifeStages);
-router.get('/dictionary/specializations',  dictionaryController.getSpecializations);
-router.get('/dictionary/quiz-concerns',    dictionaryController.getQuizConcerns);
-
-router.post('/leads',            validateLead, leadsController.create);
-router.post('/quiz/match',       quizController.match);
-
-// ── Admin auth ────────────────────────────────────────────────────
-router.post('/admin/login',      adminController.login);
-
-// ── Admin: Лиды ──────────────────────────────────────────────────
-router.get('/admin/leads',                    adminAuth, leadsController.getAll);
-router.patch('/admin/leads/:id/status',       adminAuth, validateLeadStatus, leadsController.updateStatus);
-
-// ── Admin: Врачи ─────────────────────────────────────────────────
-router.post('/admin/doctors',                 adminAuth, validateDoctor, doctorsController.create);
-router.put('/admin/doctors/:id',              adminAuth, validateDoctor, doctorsController.update);
-router.delete('/admin/doctors/:id',           adminAuth, doctorsController.remove);
-
-// ── Admin: Статьи ────────────────────────────────────────────────
-router.get('/admin/articles/:id/doctors',     adminAuth, articlesController.getDoctors);
-router.post('/admin/articles',                adminAuth, validateArticle, articlesController.create);
-router.put('/admin/articles/:id',             adminAuth, validateArticle, articlesController.update);
-router.delete('/admin/articles/:id',          adminAuth, articlesController.remove);
-
-// ── Admin: Отзывы ────────────────────────────────────────────────
-router.get('/admin/reviews',                  adminAuth, reviewsController.getAll);
-router.post('/admin/reviews',                 adminAuth, validateReview, reviewsController.create);
-router.put('/admin/reviews/:id',              adminAuth, validateReview, reviewsController.update);
-router.patch('/admin/reviews/:id/visibility', adminAuth, reviewsController.toggleVisibility);
-router.delete('/admin/reviews/:id',           adminAuth, reviewsController.remove);
-
-// ── Admin: Товары ────────────────────────────────────────────────
-router.get('/admin/products',                 adminAuth, productsController.getAll);
-router.post('/admin/products',                adminAuth, productsController.create);
-router.put('/admin/products/:id',             adminAuth, productsController.update);
-router.delete('/admin/products/:id',          adminAuth, productsController.remove);
-
-// ── Admin: Справочники ───────────────────────────────────────────
-router.post('/admin/dictionary/specializations',       adminAuth, dictionaryController.createSpecialization);
-router.delete('/admin/dictionary/specializations/:id', adminAuth, dictionaryController.deleteSpecialization);
-router.post('/admin/dictionary/quiz-concerns',         adminAuth, dictionaryController.createQuizConcern);
-router.delete('/admin/dictionary/quiz-concerns/:id',   adminAuth, dictionaryController.deleteQuizConcern);
-
-export default router;
 </file>
 
 <file path="frontend/css/scss/_components.scss">
@@ -7632,6 +7001,170 @@ export class Modal extends Component {
 export const modal = new Modal();
 </file>
 
+<file path="frontend/js/components/Quiz.js">
+import { Component } from '../core/Component.js';
+import { toast } from './Toast.js';
+
+export class Quiz extends Component {
+  constructor(selector) {
+    super(selector);
+    this.currentStep = 0;
+    this.answers = { lifeStageId: null, quizConcernIds: [] };
+  }
+
+  init() {
+    this._slides       = Array.from(this.el.querySelectorAll('.quiz-slide'));
+    this._progressDots = Array.from(document.querySelectorAll('.quiz-progress__dot'));
+    this._thinking     = document.getElementById('quiz-thinking');
+    this._bindEvents();
+    this._showSlide(0);
+  }
+
+  _bindEvents() {
+    this.delegate('click', '.quiz-option', (e, option) => {
+      const slide   = option.closest('.quiz-slide');
+      const isMulti = slide.dataset.multi === 'true';
+      if (isMulti) {
+        option.classList.toggle('selected');
+      } else {
+        slide.querySelectorAll('.quiz-option').forEach(o => o.classList.remove('selected'));
+        option.classList.add('selected');
+      }
+    });
+
+    this.el.addEventListener('click', (e) => {
+      if (e.target.closest('.quiz-next-btn')) this._handleNext();
+    });
+  }
+
+  _showSlide(index) {
+    this._slides.forEach((s, i) => s.classList.toggle('active', i === index));
+    this._progressDots.forEach((d, i) => d.classList.toggle('active', i <= index));
+    this.currentStep = index;
+  }
+
+  async _handleNext() {
+    const currentSlide = this._slides[this.currentStep];
+    if (!currentSlide) return;
+
+    const selected = currentSlide.querySelectorAll('.quiz-option.selected');
+    if (selected.length === 0) {
+      toast.warn('Пожалуйста, выберите хотя бы один вариант');
+      return;
+    }
+
+    if (this.currentStep === 0) {
+      // Вопрос 1: этап — берём ID (data-value = ID из life_stages)
+      this.answers.lifeStageId = selected[0].dataset.value;
+    } else if (this.currentStep === 1) {
+      // Вопрос 2: что важно — берём IDs
+      this.answers.quizConcernIds = Array.from(selected).map(o => o.dataset.value);
+    }
+
+    const nextStep = this.currentStep + 1;
+
+    if (nextStep < this._slides.length) {
+      this._showSlide(nextStep);
+    } else {
+      this._slides.forEach(s => s.classList.remove('active'));
+      if (this._thinking) this._thinking.classList.add('active');
+
+      const params = new URLSearchParams({
+        lifeStageId:    this.answers.lifeStageId,
+        quizConcernIds: this.answers.quizConcernIds.join(','),
+      });
+      window.location.href = `results.html?${params}`;
+    }
+  }
+}
+</file>
+
+<file path="frontend/js/pages/SpecialistsPage.js">
+import { api } from '../core/Api.js';
+import { FadeInObserver } from '../components/FadeInObserver.js';
+
+async function init() {
+  // 1. ДИНАМИЧЕСКИЕ КАТЕГОРИИ СВЯЗАННЫЕ С ВРАЧАМИ
+  const categoriesContainer = document.getElementById('categories-list');
+  if (categoriesContainer) {
+    try {
+      // Пытаемся получить врачей через твой класс api, либо через обычный fetch
+      let doctors = [];
+      if (typeof api.getDoctors === 'function') {
+        const data = await api.getDoctors();
+        doctors = data?.doctors || [];
+      } else {
+        const response = await fetch('/api/doctors');
+        if (response.ok) {
+          const data = await response.json();
+          doctors = data.doctors || [];
+        }
+      }
+
+      // Собираем только реально существующие у активных врачей категории
+      const activeCategories = new Map();
+
+      doctors.forEach(doctor => {
+        if (doctor.category_slugs && doctor.category_names) {
+          doctor.category_slugs.forEach((slug, index) => {
+            const name = doctor.category_names[index];
+            if (slug && name) {
+              activeCategories.set(slug, name); // Map автоматически уберет дубликаты
+            }
+          });
+        }
+      });
+
+      // Рендерим кнопки категорий
+      if (activeCategories.size > 0) {
+        categoriesContainer.innerHTML = ''; // Очищаем от статики
+        activeCategories.forEach((name, slug) => {
+          const categoryLink = document.createElement('a');
+          categoryLink.href = `results.html?category=${slug}`;
+          categoryLink.className = 'category-item';
+          categoryLink.textContent = name;
+          categoriesContainer.appendChild(categoryLink);
+        });
+      } else {
+        categoriesContainer.innerHTML = '<p style="padding:0 20px;color:#A89080;font-size:13px;">Сейчас нет доступных категорий специалистов.</p>';
+      }
+
+    } catch (err) {
+      console.error('Ошибка загрузки динамических категорий:', err.message);
+      categoriesContainer.innerHTML = '<p style="padding:0 20px;color:red;font-size:13px;">Ошибка загрузки категорий</p>';
+    }
+  }
+
+  // 2. Статьи для блока "Специально для вас"
+  const articlesSlider = document.getElementById('specialists-articles');
+  if (articlesSlider) {
+    try {
+      const data = await api.getArticles({ limit: 3, featured: 'true' });
+      const articles = data?.articles || data?.featured || [];
+      articlesSlider.innerHTML = articles.length
+        ? articles.map(a => `
+            <div class="article-card-small" onclick="location.href='article-detail.html?id=${a.id}'">
+              <div class="article-card-small__img" style="background:linear-gradient(135deg,#C4A882,#8B6F5E);height:130px;"></div>
+
+              <div class="article-card-small__body">
+                <div class="article-card-small__tag">${a.tag || 'Статья'}</div>
+                <div class="article-card-small__title">${a.title}</div>
+                <span class="article-card-small__btn">Подробнее</span>
+              </div>
+            </div>
+          `).join('')
+        : '<p style="padding:0 20px;color:#A89080;font-size:13px;">Скоро здесь появятся статьи</p>';
+    } catch (e) {
+      console.error('Ошибка загрузки статей:', e.message);
+    }
+  }
+
+  new FadeInObserver();
+}
+
+init();
+</file>
+
 <file path="frontend/doctor.html">
 <!DOCTYPE html>
 <html lang="ru">
@@ -7789,6 +7322,285 @@ export const modal = new Modal();
 </html>
 </file>
 
+<file path="backend/controllers/doctorsController.js">
+import { query } from '../config/db.js';
+
+const SELECT_WITH_RELATIONS = `
+  SELECT d.*,
+    COALESCE(array_agg(DISTINCT c.slug) FILTER (WHERE c.slug IS NOT NULL), '{}') AS category_slugs,
+    COALESCE(array_agg(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names,
+    COALESCE(array_agg(DISTINCT ls.name) FILTER (WHERE ls.name IS NOT NULL), '{}') AS life_stage_names,
+    COALESCE(array_agg(DISTINCT ls.id::text) FILTER (WHERE ls.id IS NOT NULL), '{}') AS life_stage_ids,
+    COALESCE(array_agg(DISTINCT s.name) FILTER (WHERE s.name IS NOT NULL), '{}') AS specialization_names,
+    COALESCE(array_agg(DISTINCT s.id::text) FILTER (WHERE s.id IS NOT NULL), '{}') AS specialization_ids,
+    COALESCE(array_agg(DISTINCT qc.name) FILTER (WHERE qc.name IS NOT NULL), '{}') AS quiz_concern_names,
+    COALESCE(array_agg(DISTINCT qc.id::text) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids
+  FROM doctors d
+  LEFT JOIN doctor_life_stages dls ON dls.doctor_id = d.id
+  LEFT JOIN life_stages ls ON ls.id = dls.life_stage_id
+  LEFT JOIN doctor_specializations dsp ON dsp.doctor_id = d.id
+  LEFT JOIN specializations s ON s.id = dsp.specialization_id
+  LEFT JOIN specialization_categories sc ON sc.specialization_id = s.id
+  LEFT JOIN categories c ON c.slug = sc.category_slug
+  LEFT JOIN specialization_concerns scc ON scc.specialization_id = s.id
+  LEFT JOIN quiz_concerns qc ON qc.id = scc.quiz_concern_id
+`;
+
+function formatDoctor(row) {
+  return {
+    ...row,
+    specialization: row.specialization_names?.length > 0
+      ? row.specialization_names.join(', ')
+      : row.specialization,
+  };
+}
+
+export const doctorsController = {
+
+  async getAll(req, res) {
+    try {
+      const { limit = 100, tier } = req.query;
+      let sql = `${SELECT_WITH_RELATIONS}
+        WHERE d.is_active = TRUE
+          AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)`;
+      const params = [];
+      if (tier) { params.push(tier); sql += ` AND d.tier = $${params.length}`; }
+      sql += ` GROUP BY d.id ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC, d.created_at DESC LIMIT $${params.length + 1}`;
+      params.push(limit);
+
+      const { rows } = await query(sql, params);
+      const formattedRows = rows.map(formatDoctor);
+
+      res.json({
+        doctors:  formattedRows,
+        featured: formattedRows.filter(d => d.tier === 'featured'),
+        standard: formattedRows.filter(d => d.tier !== 'featured'),
+      });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+
+  async getById(req, res) {
+    try {
+      const { rows } = await query(
+        `${SELECT_WITH_RELATIONS} WHERE d.id = $1 AND d.is_active = TRUE GROUP BY d.id`,
+        [req.params.id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Врач не найден' });
+      const doctor = formatDoctor(rows[0]);
+
+      const { rows: reviews } = await query(
+        `SELECT * FROM reviews WHERE doctor_id = $1 AND is_visible = TRUE ORDER BY created_at DESC`,
+        [doctor.id]
+      );
+      res.json({ doctor, reviews });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+
+  async create(req, res) {
+    try {
+      const {
+        name, specialization, degree, experience, photo_url, about,
+        helps, diagnostics, education, price,
+        tier, active_until, is_active,
+        life_stage_ids, specialization_ids,
+      } = req.body;
+
+      const { rows } = await query(
+        `INSERT INTO doctors
+          (name, specialization, degree, experience, photo_url, about,
+           helps, diagnostics, education, price, tier, active_until, is_active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        [name, specialization || null, degree || null, experience || null, photo_url || null,
+         about || null, helps || null, diagnostics || null, education || null,
+         price || null, tier || 'standard', active_until || null, is_active !== false]
+      );
+      const doctor = rows[0];
+      await _setRelations(doctor.id, life_stage_ids, specialization_ids);
+
+      res.json({ doctor });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка создания врача' });
+    }
+  },
+
+  async update(req, res) {
+    try {
+      const {
+        name, specialization, degree, experience, photo_url, about,
+        helps, diagnostics, education, price,
+        tier, active_until, is_active,
+        life_stage_ids, specialization_ids,
+      } = req.body;
+
+      const { rows } = await query(
+        `UPDATE doctors SET
+          name=$2, specialization=$3, degree=$4, experience=$5, photo_url=$6,
+          about=$7, helps=$8, diagnostics=$9, education=$10, price=$11,
+          tier=$12, active_until=$13, is_active=$14,
+          updated_at=NOW()
+         WHERE id=$1 RETURNING *`,
+        [req.params.id, name, specialization || null, degree || null, experience || null,
+         photo_url || null, about || null, helps || null, diagnostics || null,
+         education || null, price || null,
+         tier || 'standard', active_until || null, is_active !== false]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Врач не найден' });
+
+      await _setRelations(req.params.id, life_stage_ids, specialization_ids);
+
+      res.json({ doctor: rows[0] });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка обновления' });
+    }
+  },
+
+  async remove(req, res) {
+    try {
+      await query('UPDATE doctors SET is_active = FALSE WHERE id = $1', [req.params.id]);
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: 'Ошибка удаления' });
+    }
+  },
+};
+
+// ── Связи врача: только этапы жизни (инфо) и профессии (для матчинга) ──
+async function _setRelations(doctorId, lifeStageIds, specializationIds) {
+  if (Array.isArray(lifeStageIds)) {
+    await query('DELETE FROM doctor_life_stages WHERE doctor_id = $1', [doctorId]);
+    for (const id of lifeStageIds) {
+      await query(
+        'INSERT INTO doctor_life_stages (doctor_id, life_stage_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [doctorId, id]
+      );
+    }
+  }
+  if (Array.isArray(specializationIds)) {
+    await query('DELETE FROM doctor_specializations WHERE doctor_id = $1', [doctorId]);
+    for (const id of specializationIds) {
+      await query(
+        'INSERT INTO doctor_specializations (doctor_id, specialization_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [doctorId, id]
+      );
+    }
+  }
+}
+</file>
+
+<file path="backend/controllers/quizController.js">
+import { query } from '../config/db.js';
+
+const SELECT_WITH_RELATIONS = `
+  SELECT d.*,
+    COALESCE(array_agg(DISTINCT c.slug) FILTER (WHERE c.slug IS NOT NULL), '{}') AS category_slugs,
+    COALESCE(array_agg(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names,
+    COALESCE(array_agg(DISTINCT ls.name) FILTER (WHERE ls.name IS NOT NULL), '{}') AS life_stage_names,
+    COALESCE(array_agg(DISTINCT ls.id::text) FILTER (WHERE ls.id IS NOT NULL), '{}') AS life_stage_ids,
+    COALESCE(array_agg(DISTINCT s.name) FILTER (WHERE s.name IS NOT NULL), '{}') AS specialization_names,
+    COALESCE(array_agg(DISTINCT s.id::text) FILTER (WHERE s.id IS NOT NULL), '{}') AS specialization_ids,
+    COALESCE(array_agg(DISTINCT qc.name) FILTER (WHERE qc.name IS NOT NULL), '{}') AS quiz_concern_names,
+    COALESCE(array_agg(DISTINCT qc.id::text) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids
+  FROM doctors d
+  LEFT JOIN doctor_life_stages dls ON dls.doctor_id = d.id
+  LEFT JOIN life_stages ls ON ls.id = dls.life_stage_id
+  LEFT JOIN doctor_specializations dsp ON dsp.doctor_id = d.id
+  LEFT JOIN specializations s ON s.id = dsp.specialization_id
+  LEFT JOIN specialization_categories sc ON sc.specialization_id = s.id
+  LEFT JOIN categories c ON c.slug = sc.category_slug
+  LEFT JOIN specialization_concerns scc ON scc.specialization_id = s.id
+  LEFT JOIN quiz_concerns qc ON qc.id = scc.quiz_concern_id
+`;
+
+const ACTIVE_FILTER = `
+  d.is_active = TRUE AND (d.active_until IS NULL OR d.active_until >= CURRENT_DATE)
+`;
+
+/**
+ * Режим 1 (кнопка на /specialists): buttonCategory = slug категории →
+ *   находим профессии, привязанные к этой категории (specialization_categories) →
+ *   находим врачей с этими профессиями.
+ * Режим 2 (квиз): quizConcernIds → находим профессии, привязанные к этим концернам
+ *   (specialization_concerns) → находим врачей. lifeStageId — информационная метка,
+ *   в матчинге не участвует (см. комментарий в schema.sql).
+ * Режим 3 (все): все активные врачи.
+ */
+export const quizController = {
+  async match(req, res) {
+    try {
+      const { buttonCategory, quizConcernIds } = req.body;
+
+      // ── Режим 1: кнопка категории ──
+      if (buttonCategory) {
+        const { rows } = await query(`
+          ${SELECT_WITH_RELATIONS}
+          JOIN doctor_specializations dsp_match ON dsp_match.doctor_id = d.id
+          JOIN specialization_categories sc_match
+            ON sc_match.specialization_id = dsp_match.specialization_id
+           AND sc_match.category_slug = $1
+          WHERE ${ACTIVE_FILTER}
+          GROUP BY d.id
+          ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
+        `, [buttonCategory]);
+
+        return res.json({
+          featured: rows.filter(d => d.tier === 'featured'),
+          standard: rows.filter(d => d.tier !== 'featured'),
+          all: rows,
+        });
+      }
+
+      // ── Режим 2: квиз — что важно ──
+      const concernIds = Array.isArray(quizConcernIds) ? quizConcernIds.map(Number).filter(Boolean) : [];
+
+      if (concernIds.length > 0) {
+        const { rows } = await query(`
+          ${SELECT_WITH_RELATIONS}
+          JOIN doctor_specializations dsp_match ON dsp_match.doctor_id = d.id
+          JOIN specialization_concerns scc_match
+            ON scc_match.specialization_id = dsp_match.specialization_id
+           AND scc_match.quiz_concern_id = ANY($1::int[])
+          WHERE ${ACTIVE_FILTER}
+          GROUP BY d.id
+          ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
+        `, [concernIds]);
+
+        return res.json({
+          featured: rows.filter(d => d.tier === 'featured'),
+          standard: rows.filter(d => d.tier !== 'featured'),
+          all: rows,
+        });
+      }
+
+      // ── Режим 3: все врачи ──
+      const { rows } = await query(`
+        ${SELECT_WITH_RELATIONS}
+        WHERE ${ACTIVE_FILTER}
+        GROUP BY d.id
+        ORDER BY CASE WHEN d.tier='featured' THEN 0 ELSE 1 END, d.sort_order DESC
+        LIMIT 100
+      `);
+
+      res.json({
+        featured: rows.filter(d => d.tier === 'featured'),
+        standard: rows.filter(d => d.tier !== 'featured'),
+        all: rows,
+      });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка подбора' });
+    }
+  },
+};
+</file>
+
 <file path="backend/controllers/reviewsController.js">
 import { query } from '../config/db.js';
 
@@ -7898,6 +7710,435 @@ export const reviewsController = {
     }
   },
 };
+</file>
+
+<file path="backend/routes/index.js">
+import { Router } from 'express';
+import { doctorsController }    from '../controllers/doctorsController.js';
+import { articlesController }   from '../controllers/articlesController.js';
+import { leadsController }      from '../controllers/leadsController.js';
+import { quizController }       from '../controllers/quizController.js';
+import { adminController }      from '../controllers/adminController.js';
+import { reviewsController }    from '../controllers/reviewsController.js';
+import { productsController }   from '../controllers/productsController.js';
+import { dictionaryController } from '../controllers/dictionaryController.js';
+import { adminAuth }            from '../middleware/adminAuth.js';
+import { professionsController } from '../controllers/professionsController.js';
+
+import {
+  validateLead, validateLeadStatus,
+  validateDoctor, validateArticle, validateReview,
+} from '../middleware/validate.js';
+
+const router = Router();
+
+// ── Public ────────────────────────────────────────────────────────
+router.get('/doctors',           doctorsController.getAll);
+router.get('/doctors/:id',       doctorsController.getById);
+
+router.get('/articles',          articlesController.getAll);
+router.get('/articles/:id',      articlesController.getById);
+
+router.get('/reviews',           reviewsController.getPublic);
+router.get('/reviews/:id',       reviewsController.getById);
+
+router.get('/products',          productsController.getAll);
+
+// Справочники (публичные — нужны квизу и фронту)
+router.get('/dictionary/categories',       dictionaryController.getCategories); // <-- Добавили
+router.get('/dictionary/life-stages',      dictionaryController.getLifeStages);
+router.get('/dictionary/specializations',  dictionaryController.getSpecializations);
+router.get('/dictionary/quiz-concerns',    dictionaryController.getQuizConcerns);
+
+router.post('/leads',            validateLead, leadsController.create);
+router.post('/quiz/match',       quizController.match);
+
+// ── Admin auth ────────────────────────────────────────────────────
+router.post('/admin/login',      adminController.login);
+
+// ── Admin: Лиды ──────────────────────────────────────────────────
+router.get('/admin/leads',                    adminAuth, leadsController.getAll);
+router.patch('/admin/leads/:id/status',       adminAuth, validateLeadStatus, leadsController.updateStatus);
+
+// ── Admin: Врачи ─────────────────────────────────────────────────
+router.post('/admin/doctors',                 adminAuth, validateDoctor, doctorsController.create);
+router.put('/admin/doctors/:id',              adminAuth, validateDoctor, doctorsController.update);
+router.delete('/admin/doctors/:id',           adminAuth, doctorsController.remove);
+
+// ── Admin: Статьи ────────────────────────────────────────────────
+router.get('/admin/articles/:id/doctors',     adminAuth, articlesController.getDoctors);
+router.post('/admin/articles',                adminAuth, validateArticle, articlesController.create);
+router.put('/admin/articles/:id',             adminAuth, validateArticle, articlesController.update);
+router.delete('/admin/articles/:id',          adminAuth, articlesController.remove);
+
+// ── Admin: Отзывы ────────────────────────────────────────────────
+router.get('/admin/reviews',                  adminAuth, reviewsController.getAll);
+router.post('/admin/reviews',                 adminAuth, validateReview, reviewsController.create);
+router.put('/admin/reviews/:id',              adminAuth, validateReview, reviewsController.update);
+router.patch('/admin/reviews/:id/visibility', adminAuth, reviewsController.toggleVisibility);
+router.delete('/admin/reviews/:id',           adminAuth, reviewsController.remove);
+
+// ── Admin: Товары ────────────────────────────────────────────────
+router.get('/admin/products',                 adminAuth, productsController.getAll);
+router.post('/admin/products',                adminAuth, productsController.create);
+router.put('/admin/products/:id',             adminAuth, productsController.update);
+router.delete('/admin/products/:id',          adminAuth, productsController.remove);
+
+// ── Admin: Справочники ───────────────────────────────────────────
+router.post('/admin/dictionary/categories',       adminAuth, dictionaryController.createCategory); // <-- Добавили
+router.delete('/admin/dictionary/categories/:id', adminAuth, dictionaryController.deleteCategory); // <-- Добавили
+router.post('/admin/dictionary/specializations',   adminAuth, dictionaryController.createSpecialization);
+router.delete('/admin/dictionary/specializations/:id', adminAuth, dictionaryController.deleteSpecialization);
+router.post('/admin/dictionary/quiz-concerns',     adminAuth, dictionaryController.createQuizConcern);
+router.delete('/admin/dictionary/quiz-concerns/:id',   adminAuth, dictionaryController.deleteQuizConcern);
+
+router.get('/dictionary/professions', professionsController.getAll);
+router.get('/dictionary/professions/:id', professionsController.getById);
+router.post('/admin/professions', professionsController.create);
+router.put('/admin/professions/:id/mappings', professionsController.setMappings);
+router.delete('/admin/professions/:id', professionsController.remove);
+
+export default router;
+</file>
+
+<file path="database/schema.sql">
+-- ================================================================
+-- ROMANSTORE — ГИД: схема базы данных PostgreSQL (актуальная, v3)
+-- Матчинг врачей идёт через профессию (specialization), без slug.
+-- Запустить на чистой БД: psql -U postgres -d romanstore_gid -f database/schema.sql
+-- ================================================================
+
+-- CREATE DATABASE romanstore_gid;  ← выполнять отдельно перед этим файлом
+
+-- ===================== КАТЕГОРИИ (тематические разделы) =====================
+CREATE TABLE IF NOT EXISTS categories (
+  id          SERIAL PRIMARY KEY,
+  slug        VARCHAR(50) UNIQUE NOT NULL,
+  name        VARCHAR(100) NOT NULL,
+  description TEXT,
+  sort_order  INTEGER DEFAULT 0,
+  created_at  TIMESTAMP DEFAULT NOW()
+);
+
+INSERT INTO categories (slug, name, sort_order) VALUES
+  ('gynecology',    'Гинекологи',                  1),
+  ('nutrition',     'Нутрициологи',                2),
+  ('psychology',    'Психологи',                   3),
+  ('pediatrics',    'Педиатры',                    4),
+  ('doula',         'Доулы',                       5),
+  ('planning',      'Планирование беременности',   6),
+  ('pregnancy',     'Беременность и роды',         7),
+  ('recovery',      'Восстановление после родов',  8),
+  ('breastfeeding', 'Грудное вскармливание',       9),
+  ('plastic',       'Пластическая хирургия',      10)
+ON CONFLICT (slug) DO NOTHING;
+
+-- ===================== ЭТАПЫ ЖИЗНИ (квиз, вопрос 1) =====================
+-- Информационная метка на враче. В матчинге НЕ участвует.
+CREATE TABLE IF NOT EXISTS life_stages (
+  id         SERIAL PRIMARY KEY,
+  name       VARCHAR(200) NOT NULL UNIQUE,
+  sort_order INTEGER DEFAULT 0,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+INSERT INTO life_stages (name, sort_order) VALUES
+  ('Планирую', 1),
+  ('Беременна', 2),
+  ('Мама', 3),
+  ('Другое', 4)
+ON CONFLICT (name) DO NOTHING;
+
+-- ===================== ПРОФЕССИИ / СПЕЦИАЛИЗАЦИИ =====================
+-- Настраиваются в админке на странице "Профессии": каждой профессии
+-- назначаются категории (specialization_categories) и quiz-концерны
+-- (specialization_concerns). Именно эта настройка определяет матчинг.
+CREATE TABLE IF NOT EXISTS specializations (
+  id         SERIAL PRIMARY KEY,
+  name       VARCHAR(200) NOT NULL UNIQUE,
+  sort_order INTEGER DEFAULT 0,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- ===================== ЧТО ВАЖНО (квиз, вопрос 2) =====================
+CREATE TABLE IF NOT EXISTS quiz_concerns (
+  id         SERIAL PRIMARY KEY,
+  name       VARCHAR(200) NOT NULL UNIQUE,
+  sort_order INTEGER DEFAULT 0,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- ===================== ВРАЧИ =====================
+CREATE TABLE IF NOT EXISTS doctors (
+  id                 SERIAL PRIMARY KEY,
+  name               VARCHAR(200) NOT NULL,
+  specialization     VARCHAR(200) NOT NULL,
+  degree             VARCHAR(200),
+  experience         TEXT,
+  photo_url          TEXT,
+  about              TEXT,
+  helps              TEXT[],
+  diagnostics        TEXT,
+  experience_detail  TEXT,
+  education          TEXT,
+  price              VARCHAR(50),
+  -- Монетизация: featured = платит больше = выше в списке "Чаще всего обращаются"
+  tier               VARCHAR(20) DEFAULT 'standard',   -- 'featured' | 'standard'
+  active_until       DATE,
+  is_active          BOOLEAN DEFAULT TRUE,
+  sort_order         INTEGER DEFAULT 0,
+  created_at         TIMESTAMP DEFAULT NOW(),
+  updated_at         TIMESTAMP DEFAULT NOW()
+);
+
+-- ===================== СТАТЬИ =====================
+CREATE TABLE IF NOT EXISTS articles (
+  id               SERIAL PRIMARY KEY,
+  title            VARCHAR(500) NOT NULL,
+  subtitle         TEXT,
+  tag              VARCHAR(100),
+  excerpt          TEXT,
+  content          TEXT,
+  image_url        TEXT,
+  partner_name     VARCHAR(200),
+  partner_logo_url TEXT,
+  is_active        BOOLEAN DEFAULT TRUE,
+  -- is_featured = true → статья попадает в ленту "Рекомендуем" и "Специально для вас"
+  -- is_featured = false → только на вкладке "Все статьи", не в ленте рекомендаций
+  is_featured      BOOLEAN DEFAULT FALSE,
+  published_at     TIMESTAMP DEFAULT NOW(),
+  created_at       TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS article_categories (
+  article_id    INTEGER REFERENCES articles(id) ON DELETE CASCADE,
+  category_slug VARCHAR(50) REFERENCES categories(slug),
+  PRIMARY KEY (article_id, category_slug)
+);
+
+CREATE TABLE IF NOT EXISTS article_doctors (
+  article_id INTEGER REFERENCES articles(id) ON DELETE CASCADE,
+  doctor_id  INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
+  PRIMARY KEY (article_id, doctor_id)
+);
+
+-- ===================== ОТЗЫВЫ =====================
+CREATE TABLE IF NOT EXISTS reviews (
+  id          SERIAL PRIMARY KEY,
+  doctor_id   INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
+  author_name VARCHAR(200) NOT NULL,
+  rating      DECIMAL(2,1) DEFAULT 5.0,
+  title       VARCHAR(300),
+  text        TEXT NOT NULL,
+  full_text   TEXT,
+  is_visible  BOOLEAN DEFAULT TRUE,
+  created_at  TIMESTAMP DEFAULT NOW()
+);
+
+-- ===================== ТОВАРЫ МАГАЗИНА =====================
+CREATE TABLE IF NOT EXISTS products (
+  id          SERIAL PRIMARY KEY,
+  name        VARCHAR(300) NOT NULL,
+  description TEXT,
+  price       VARCHAR(50) NOT NULL,
+  image_url   TEXT,
+  shop_url    TEXT,
+  category    VARCHAR(100),
+  is_active   BOOLEAN DEFAULT TRUE,
+  sort_order  INTEGER DEFAULT 0,
+  created_at  TIMESTAMP DEFAULT NOW()
+);
+
+INSERT INTO products (name, description, price, category, sort_order) VALUES
+  ('Набор для ухода во время беременности', 'Крем от растяжек + масло для живота + скраб', 'от 1 490 ₽', 'Уход', 1),
+  ('Крем от растяжек', 'Профессиональная формула для интенсивного ухода', 'от 890 ₽', 'Уход', 2),
+  ('Подушка для беременных', 'Ортопедическая подушка U-образной формы', 'от 2 100 ₽', 'Комфорт', 3),
+  ('Витамины для беременных', 'Полный комплекс витаминов для мам', 'от 1 200 ₽', 'Здоровье', 4)
+ON CONFLICT DO NOTHING;
+
+-- ===================== ЗАЯВКИ (ЛИДЫ) =====================
+CREATE TABLE IF NOT EXISTS leads (
+  id              SERIAL PRIMARY KEY,
+  first_name      VARCHAR(200),
+  last_name       VARCHAR(200),
+  contact_method  VARCHAR(50),
+  contact         VARCHAR(200) NOT NULL,
+  question        TEXT,
+  doctor_id       INTEGER REFERENCES doctors(id) ON DELETE SET NULL,
+  doctor_name     VARCHAR(200),
+  type            VARCHAR(50) DEFAULT 'book',    -- 'book' | 'question' | 'feedback'
+  status          VARCHAR(50) DEFAULT 'new',     -- 'new' | 'processed' | 'closed'
+  quiz_stage      VARCHAR(50),
+  quiz_categories TEXT[],
+  created_at      TIMESTAMP DEFAULT NOW()
+);
+
+-- ===================== СВЯЗИ ВРАЧА =====================
+-- Этап жизни — информационная метка (не фильтруется)
+CREATE TABLE IF NOT EXISTS doctor_life_stages (
+  doctor_id     INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
+  life_stage_id INTEGER REFERENCES life_stages(id) ON DELETE CASCADE,
+  PRIMARY KEY (doctor_id, life_stage_id)
+);
+
+-- Профессии врача — единственная связь, определяющая матчинг
+CREATE TABLE IF NOT EXISTS doctor_specializations (
+  doctor_id         INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
+  specialization_id INTEGER REFERENCES specializations(id) ON DELETE CASCADE,
+  PRIMARY KEY (doctor_id, specialization_id)
+);
+
+-- ===================== СВЯЗИ ПРОФЕССИИ (настраиваются в админке) =====================
+-- Профессия → категории (кнопка на /specialists)
+CREATE TABLE IF NOT EXISTS specialization_categories (
+  category_slug     VARCHAR(50) REFERENCES categories(slug) ON DELETE CASCADE,
+  specialization_id INTEGER REFERENCES specializations(id) ON DELETE CASCADE,
+  PRIMARY KEY (category_slug, specialization_id)
+);
+
+-- Профессия → quiz-концерны ("что важно")
+CREATE TABLE IF NOT EXISTS specialization_concerns (
+  specialization_id INTEGER REFERENCES specializations(id) ON DELETE CASCADE,
+  quiz_concern_id   INTEGER REFERENCES quiz_concerns(id) ON DELETE CASCADE,
+  PRIMARY KEY (specialization_id, quiz_concern_id)
+);
+
+-- ===================== ИНДЕКСЫ =====================
+CREATE INDEX IF NOT EXISTS idx_doctors_active            ON doctors(is_active, active_until);
+CREATE INDEX IF NOT EXISTS idx_doctors_tier              ON doctors(tier, sort_order);
+CREATE INDEX IF NOT EXISTS idx_leads_status              ON leads(status);
+CREATE INDEX IF NOT EXISTS idx_leads_created             ON leads(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_articles_active           ON articles(is_active, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_articles_featured         ON articles(is_featured, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reviews_doctor            ON reviews(doctor_id, is_visible);
+CREATE INDEX IF NOT EXISTS idx_products_active           ON products(is_active, sort_order);
+CREATE INDEX IF NOT EXISTS idx_doctor_life_stages        ON doctor_life_stages(doctor_id);
+CREATE INDEX IF NOT EXISTS idx_doctor_specializations    ON doctor_specializations(doctor_id);
+CREATE INDEX IF NOT EXISTS idx_doctor_specializations_sp ON doctor_specializations(specialization_id);
+CREATE INDEX IF NOT EXISTS idx_spec_categories_spec      ON specialization_categories(specialization_id);
+CREATE INDEX IF NOT EXISTS idx_spec_categories_cat       ON specialization_categories(category_slug);
+CREATE INDEX IF NOT EXISTS idx_spec_concerns_spec        ON specialization_concerns(specialization_id);
+CREATE INDEX IF NOT EXISTS idx_spec_concerns_concern     ON specialization_concerns(quiz_concern_id);
+</file>
+
+<file path="frontend/js/pages/ResultsPage.js">
+import { api } from '../core/Api.js';
+import { DoctorCard } from '../components/DoctorCard.js';
+import { FeaturedCarousel } from '../components/FeaturedCarousel.js';
+import { FadeInObserver } from '../components/FadeInObserver.js';
+
+let currentSlugs = [];
+let allDoctors   = [];
+const slugNamesMap = new Map();
+
+function doctorMatchesSlugs(d) {
+  if (currentSlugs.length === 0) return true;
+  const docSlugs = Array.isArray(d.slugs) ? d.slugs : [];
+  return currentSlugs.some(slug => docSlugs.includes(slug));
+}
+
+function renderFeatured(doctors) {
+  const container = document.getElementById('featured-doctors');
+  if (!container) return;
+  const list = doctors.filter(d => d.tier === 'featured').filter(doctorMatchesSlugs);
+  container.innerHTML = '';
+  if (!list.length) {
+    container.innerHTML = '<p style="text-align:center;color:#A89080;padding:24px;font-size:13px;">Нет рекомендованных специалистов</p>';
+    return;
+  }
+  new FeaturedCarousel(container, list, (id) => { location.href = `doctor.html?id=${id}`; });
+}
+
+function renderAll(doctors) {
+  const container = document.getElementById('all-doctors-list');
+  if (!container) return;
+  const filtered = doctors.filter(doctorMatchesSlugs);
+  container.innerHTML = filtered.length
+    ? filtered.map(d => DoctorCard.renderListItem(d)).join('')
+    : '<p style="padding:16px;color:#A89080;font-size:13px;">Специалисты не найдены</p>';
+  container.querySelectorAll('.doctor-list-item').forEach(item => {
+    item.addEventListener('click', () => { location.href = `doctor.html?id=${item.dataset.doctorId}`; });
+  });
+}
+
+function updateTabs(slugs) {
+  ['results-tabs', 'all-doctors-tabs'].forEach(containerId => {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    const cls = containerId === 'results-tabs' ? 'results-tab' : 'all-doctors-tab';
+    let html = `<button class="${cls} active" data-slug="all">Все</button>`;
+    html += slugs.map(slug => {
+      const name = slugNamesMap.get(slug) || slug;
+      return `<button class="${cls}" data-slug="${slug}">${name}</button>`;
+    }).join('');
+    el.innerHTML = html;
+  });
+}
+
+function bindTabs() {
+  document.addEventListener('click', (e) => {
+    const tab = e.target.closest('.results-tab, .all-doctors-tab');
+    if (!tab) return;
+    const slug = tab.dataset.slug;
+    currentSlugs = slug === 'all' ? [] : [slug];
+    document.querySelectorAll('.results-tab, .all-doctors-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.slug === slug);
+    });
+    renderFeatured(allDoctors);
+    renderAll(allDoctors);
+  });
+}
+
+async function init() {
+  const params        = new URLSearchParams(window.location.search);
+  const lifeStageId   = params.get('lifeStageId');
+  const quizConcernIds = params.get('quizConcernIds')?.split(',').filter(Boolean) || [];
+  const buttonCategory = params.get('category');
+
+  try {
+    let data;
+    if (buttonCategory) {
+      data = await api.post('/quiz/match', { buttonCategory });
+    } else if (lifeStageId) {
+      data = await api.post('/quiz/match', { lifeStageId, quizConcernIds });
+    } else {
+      data = await api.getDoctors();
+    }
+    allDoctors = data?.all || data?.doctors || [...(data?.featured||[]), ...(data?.standard||[])];
+  } catch (e) {
+    console.error('Ошибка загрузки врачей:', e);
+    return;
+  }
+
+  // Собираем уникальные slugs из всех врачей для вкладок
+  const slugSet = new Set();
+  allDoctors.forEach(d => {
+    (d.slugs || []).forEach(slug => {
+      if (slug) slugSet.add(slug);
+      // Пытаемся подобрать читаемое название из category_names
+      if (!slugNamesMap.has(slug) && Array.isArray(d.category_slugs)) {
+        const idx = d.category_slugs.indexOf(slug);
+        if (idx !== -1 && d.category_names?.[idx]) {
+          slugNamesMap.set(slug, d.category_names[idx]);
+        } else {
+          slugNamesMap.set(slug, slug.replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase()));
+        }
+      }
+    });
+  });
+
+  const slugs = Array.from(slugSet).sort((a, b) =>
+    (slugNamesMap.get(a)||a).localeCompare(slugNamesMap.get(b)||b, 'ru')
+  );
+
+  updateTabs(slugs);
+  bindTabs();
+  renderFeatured(allDoctors);
+  renderAll(allDoctors);
+  new FadeInObserver();
+}
+
+init();
 </file>
 
 <file path="frontend/review-detail.html">
