@@ -1,26 +1,24 @@
 import { Component } from '../core/Component.js';
-import { api } from '../core/Api.js';
 import { toast } from './Toast.js';
 
 export class Quiz extends Component {
   constructor(selector) {
     super(selector);
     this.currentStep = 0;
-    this.answers = { stage: null, categories: [] };
+    this.answers = { lifeStageId: null, quizConcernIds: [] };
   }
 
   init() {
     this._slides       = Array.from(this.el.querySelectorAll('.quiz-slide'));
     this._progressDots = Array.from(document.querySelectorAll('.quiz-progress__dot'));
     this._thinking     = document.getElementById('quiz-thinking');
-
     this._bindEvents();
     this._showSlide(0);
   }
 
   _bindEvents() {
     this.delegate('click', '.quiz-option', (e, option) => {
-      const slide = option.closest('.quiz-slide');
+      const slide   = option.closest('.quiz-slide');
       const isMulti = slide.dataset.multi === 'true';
       if (isMulti) {
         option.classList.toggle('selected');
@@ -31,9 +29,7 @@ export class Quiz extends Component {
     });
 
     this.el.addEventListener('click', (e) => {
-      if (e.target.closest('.quiz-next-btn')) {
-        this._handleNext();
-      }
+      if (e.target.closest('.quiz-next-btn')) this._handleNext();
     });
   }
 
@@ -44,32 +40,21 @@ export class Quiz extends Component {
   }
 
   async _handleNext() {
-    if (!this._slides.length) {
-      console.error('Quiz: слайды не найдены');
-      return;
-    }
-
     const currentSlide = this._slides[this.currentStep];
-    if (!currentSlide) {
-      console.error('Quiz: текущий слайд не найден, step =', this.currentStep);
-      return;
-    }
+    if (!currentSlide) return;
 
     const selected = currentSlide.querySelectorAll('.quiz-option.selected');
-
     if (selected.length === 0) {
-      // Лёгкое встряхивание слайда
-      currentSlide.style.animation = 'none';
-      currentSlide.offsetHeight;
-      currentSlide.style.animation = '';
       toast.warn('Пожалуйста, выберите хотя бы один вариант');
       return;
     }
 
     if (this.currentStep === 0) {
-      this.answers.stage = selected[0].dataset.value;
+      // Вопрос 1: этап — берём ID (data-value = ID из life_stages)
+      this.answers.lifeStageId = selected[0].dataset.value;
     } else if (this.currentStep === 1) {
-      this.answers.categories = Array.from(selected).map(o => o.dataset.value);
+      // Вопрос 2: что важно — берём IDs
+      this.answers.quizConcernIds = Array.from(selected).map(o => o.dataset.value);
     }
 
     const nextStep = this.currentStep + 1;
@@ -80,21 +65,11 @@ export class Quiz extends Component {
       this._slides.forEach(s => s.classList.remove('active'));
       if (this._thinking) this._thinking.classList.add('active');
 
-      try {
-        await api.post('/quiz/match', {
-          stage:      this.answers.stage,
-          categories: this.answers.categories,
-        });
-
-        const params = new URLSearchParams({
-          stage: this.answers.stage,
-          cats:  this.answers.categories.join(','),
-        });
-        window.location.href = `results.html?${params}`;
-      } catch (e) {
-        if (this._thinking) this._thinking.classList.remove('active');
-        toast.error('Не удалось загрузить результаты. Попробуйте ещё раз.');
-      }
+      const params = new URLSearchParams({
+        lifeStageId:    this.answers.lifeStageId,
+        quizConcernIds: this.answers.quizConcernIds.join(','),
+      });
+      window.location.href = `results.html?${params}`;
     }
   }
 }

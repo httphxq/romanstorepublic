@@ -1,11 +1,12 @@
 -- ================================================================
--- ROMANSTORE — ГИД: схема базы данных PostgreSQL v2
--- Запустить: psql -U postgres -d romanstore_gid -f database/schema.sql
+-- ROMANSTORE — ГИД: схема базы данных PostgreSQL (актуальная, v3)
+-- Матчинг врачей идёт через профессию (specialization), без slug.
+-- Запустить на чистой БД: psql -U postgres -d romanstore_gid -f database/schema.sql
 -- ================================================================
 
 -- CREATE DATABASE romanstore_gid;  ← выполнять отдельно перед этим файлом
 
--- ===================== КАТЕГОРИИ ВРАЧЕЙ =====================
+-- ===================== КАТЕГОРИИ (тематические разделы) =====================
 CREATE TABLE IF NOT EXISTS categories (
   id          SERIAL PRIMARY KEY,
   slug        VARCHAR(50) UNIQUE NOT NULL,
@@ -28,6 +29,41 @@ INSERT INTO categories (slug, name, sort_order) VALUES
   ('plastic',       'Пластическая хирургия',      10)
 ON CONFLICT (slug) DO NOTHING;
 
+-- ===================== ЭТАПЫ ЖИЗНИ (квиз, вопрос 1) =====================
+-- Информационная метка на враче. В матчинге НЕ участвует.
+CREATE TABLE IF NOT EXISTS life_stages (
+  id         SERIAL PRIMARY KEY,
+  name       VARCHAR(200) NOT NULL UNIQUE,
+  sort_order INTEGER DEFAULT 0,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+INSERT INTO life_stages (name, sort_order) VALUES
+  ('Планирую', 1),
+  ('Беременна', 2),
+  ('Мама', 3),
+  ('Другое', 4)
+ON CONFLICT (name) DO NOTHING;
+
+-- ===================== ПРОФЕССИИ / СПЕЦИАЛИЗАЦИИ =====================
+-- Настраиваются в админке на странице "Профессии": каждой профессии
+-- назначаются категории (specialization_categories) и quiz-концерны
+-- (specialization_concerns). Именно эта настройка определяет матчинг.
+CREATE TABLE IF NOT EXISTS specializations (
+  id         SERIAL PRIMARY KEY,
+  name       VARCHAR(200) NOT NULL UNIQUE,
+  sort_order INTEGER DEFAULT 0,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- ===================== ЧТО ВАЖНО (квиз, вопрос 2) =====================
+CREATE TABLE IF NOT EXISTS quiz_concerns (
+  id         SERIAL PRIMARY KEY,
+  name       VARCHAR(200) NOT NULL UNIQUE,
+  sort_order INTEGER DEFAULT 0,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
 -- ===================== ВРАЧИ =====================
 CREATE TABLE IF NOT EXISTS doctors (
   id                 SERIAL PRIMARY KEY,
@@ -42,7 +78,6 @@ CREATE TABLE IF NOT EXISTS doctors (
   experience_detail  TEXT,
   education          TEXT,
   price              VARCHAR(50),
-  category_slug      VARCHAR(50) REFERENCES categories(slug),
   -- Монетизация: featured = платит больше = выше в списке "Чаще всего обращаются"
   tier               VARCHAR(20) DEFAULT 'standard',   -- 'featured' | 'standard'
   active_until       DATE,
@@ -71,14 +106,12 @@ CREATE TABLE IF NOT EXISTS articles (
   created_at       TIMESTAMP DEFAULT NOW()
 );
 
--- Связь статей с категориями
 CREATE TABLE IF NOT EXISTS article_categories (
   article_id    INTEGER REFERENCES articles(id) ON DELETE CASCADE,
   category_slug VARCHAR(50) REFERENCES categories(slug),
   PRIMARY KEY (article_id, category_slug)
 );
 
--- Врачи, рекомендуемые в статье
 CREATE TABLE IF NOT EXISTS article_doctors (
   article_id INTEGER REFERENCES articles(id) ON DELETE CASCADE,
   doctor_id  INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
@@ -93,6 +126,7 @@ CREATE TABLE IF NOT EXISTS reviews (
   rating      DECIMAL(2,1) DEFAULT 5.0,
   title       VARCHAR(300),
   text        TEXT NOT NULL,
+  full_text   TEXT,
   is_visible  BOOLEAN DEFAULT TRUE,
   created_at  TIMESTAMP DEFAULT NOW()
 );
@@ -111,7 +145,6 @@ CREATE TABLE IF NOT EXISTS products (
   created_at  TIMESTAMP DEFAULT NOW()
 );
 
--- Базовые примеры товаров
 INSERT INTO products (name, description, price, category, sort_order) VALUES
   ('Набор для ухода во время беременности', 'Крем от растяжек + масло для живота + скраб', 'от 1 490 ₽', 'Уход', 1),
   ('Крем от растяжек', 'Профессиональная формула для интенсивного ухода', 'от 890 ₽', 'Уход', 2),
@@ -136,76 +169,49 @@ CREATE TABLE IF NOT EXISTS leads (
   created_at      TIMESTAMP DEFAULT NOW()
 );
 
+-- ===================== СВЯЗИ ВРАЧА =====================
+-- Этап жизни — информационная метка (не фильтруется)
+CREATE TABLE IF NOT EXISTS doctor_life_stages (
+  doctor_id     INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
+  life_stage_id INTEGER REFERENCES life_stages(id) ON DELETE CASCADE,
+  PRIMARY KEY (doctor_id, life_stage_id)
+);
+
+-- Профессии врача — единственная связь, определяющая матчинг
+CREATE TABLE IF NOT EXISTS doctor_specializations (
+  doctor_id         INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
+  specialization_id INTEGER REFERENCES specializations(id) ON DELETE CASCADE,
+  PRIMARY KEY (doctor_id, specialization_id)
+);
+
+-- ===================== СВЯЗИ ПРОФЕССИИ (настраиваются в админке) =====================
+-- Профессия → категории (кнопка на /specialists)
+CREATE TABLE IF NOT EXISTS specialization_categories (
+  category_slug     VARCHAR(50) REFERENCES categories(slug) ON DELETE CASCADE,
+  specialization_id INTEGER REFERENCES specializations(id) ON DELETE CASCADE,
+  PRIMARY KEY (category_slug, specialization_id)
+);
+
+-- Профессия → quiz-концерны ("что важно")
+CREATE TABLE IF NOT EXISTS specialization_concerns (
+  specialization_id INTEGER REFERENCES specializations(id) ON DELETE CASCADE,
+  quiz_concern_id   INTEGER REFERENCES quiz_concerns(id) ON DELETE CASCADE,
+  PRIMARY KEY (specialization_id, quiz_concern_id)
+);
+
 -- ===================== ИНДЕКСЫ =====================
-CREATE INDEX IF NOT EXISTS idx_doctors_category  ON doctors(category_slug);
-CREATE INDEX IF NOT EXISTS idx_doctors_active    ON doctors(is_active, active_until);
-CREATE INDEX IF NOT EXISTS idx_doctors_tier      ON doctors(tier, sort_order);
-CREATE INDEX IF NOT EXISTS idx_leads_status      ON leads(status);
-CREATE INDEX IF NOT EXISTS idx_leads_created     ON leads(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_articles_active   ON articles(is_active, published_at DESC);
-CREATE INDEX IF NOT EXISTS idx_articles_featured ON articles(is_featured, published_at DESC);
-CREATE INDEX IF NOT EXISTS idx_reviews_doctor    ON reviews(doctor_id, is_visible);
-CREATE INDEX IF NOT EXISTS idx_products_active   ON products(is_active, sort_order);
-
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS full_text TEXT;
-
--- Создаем таблицу связей, которую безуспешно ищет код
-CREATE TABLE IF NOT EXISTS doctor_categories (
-    doctor_id INT NOT NULL,
-    category_slug VARCHAR(255) NOT NULL,
-    PRIMARY KEY (doctor_id, category_slug)
-);
-
-CREATE TABLE general_categories (
-    id SERIAL PRIMARY KEY,
-    name VARCHAR(200) UNIQUE NOT NULL,
-    sort_order INT DEFAULT 0,
-    created_at TIMESTAMP DEFAULT NOW()
-);
-
-CREATE TABLE doctor_general_categories (
-    doctor_id INT REFERENCES doctors(id) ON DELETE CASCADE,
-    category_id INT REFERENCES general_categories(id) ON DELETE CASCADE,
-    PRIMARY KEY (doctor_id, category_id)
-);
-
-CREATE TABLE IF NOT EXISTS specialization_categories ( category_slug VARCHAR(50) REFERENCES categories(slug) ON DELETE CASCADE, 
-specialization_id INTEGER REFERENCES specializations(id) ON DELETE CASCADE, 
-PRIMARY KEY (category_slug, specialization_id) );
-
-INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'gynecology', 
-id FROM specializations WHERE name ILIKE '%гинеколог%'; 
-INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'nutrition', 
-id FROM specializations WHERE name ILIKE '%нутрициолог%'; 
-INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'psychology', 
-id FROM specializations WHERE name ILIKE '%психолог%'; 
-INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'pediatrics', 
-id FROM specializations WHERE name ILIKE '%педиатр%'; 
-INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'doula', 
-id FROM specializations WHERE name ILIKE '%доула%'; 
-INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'breastfeeding', 
-id FROM specializations WHERE name ILIKE '%гв%' OR name ILIKE '%лактац%'; 
-INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'recovery', 
-id FROM specializations WHERE name ILIKE '%физиотерап%' OR name ILIKE '%остеопат%' OR name ILIKE '%тазов%'; 
-INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'plastic', 
-id FROM specializations WHERE name ILIKE '%пластичес%'; 
-INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'pregnancy', 
-id FROM specializations WHERE name ILIKE '%акушер%' OR name ILIKE '%доула%'; 
-INSERT INTO specialization_categories (category_slug, specialization_id) SELECT 'planning', 
-id FROM specializations WHERE name ILIKE '%репродукт%' OR name ILIKE '%эндокринолог%';
--- 1. Добавляем колонку для связи
-ALTER TABLE specializations ADD COLUMN category_id INTEGER;
-
--- 2. Делаем её ссылкой (Foreign Key) на таблицу категорий
-ALTER TABLE specializations ADD CONSTRAINT fk_spec_category 
-FOREIGN KEY (category_id) REFERENCES categories(id);
-
--- 3. (ВАЖНО!) Заполняем данные для тех профессий, что уже есть
--- Пример: допустим, ID категории "nutrition" = 5
-UPDATE specializations SET category_id = 5 WHERE name ILIKE '%Нутрициолог%';
-
-CREATE TABLE doctor_slugs (
-    doctor_id INTEGER REFERENCES doctors(id) ON DELETE CASCADE,
-    slug VARCHAR(255),
-    PRIMARY KEY (doctor_id, slug)
-);
+CREATE INDEX IF NOT EXISTS idx_doctors_active            ON doctors(is_active, active_until);
+CREATE INDEX IF NOT EXISTS idx_doctors_tier              ON doctors(tier, sort_order);
+CREATE INDEX IF NOT EXISTS idx_leads_status              ON leads(status);
+CREATE INDEX IF NOT EXISTS idx_leads_created             ON leads(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_articles_active           ON articles(is_active, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_articles_featured         ON articles(is_featured, published_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reviews_doctor            ON reviews(doctor_id, is_visible);
+CREATE INDEX IF NOT EXISTS idx_products_active           ON products(is_active, sort_order);
+CREATE INDEX IF NOT EXISTS idx_doctor_life_stages        ON doctor_life_stages(doctor_id);
+CREATE INDEX IF NOT EXISTS idx_doctor_specializations    ON doctor_specializations(doctor_id);
+CREATE INDEX IF NOT EXISTS idx_doctor_specializations_sp ON doctor_specializations(specialization_id);
+CREATE INDEX IF NOT EXISTS idx_spec_categories_spec      ON specialization_categories(specialization_id);
+CREATE INDEX IF NOT EXISTS idx_spec_categories_cat       ON specialization_categories(category_slug);
+CREATE INDEX IF NOT EXISTS idx_spec_concerns_spec        ON specialization_concerns(specialization_id);
+CREATE INDEX IF NOT EXISTS idx_spec_concerns_concern     ON specialization_concerns(quiz_concern_id);

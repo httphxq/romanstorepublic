@@ -10,11 +10,11 @@ export const doctorsController = {
           COALESCE(array_agg(DISTINCT c.slug) FILTER (WHERE c.slug IS NOT NULL), '{}') AS category_slugs,
           COALESCE(array_agg(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names,
           COALESCE(array_agg(DISTINCT ls.name) FILTER (WHERE ls.name IS NOT NULL), '{}') AS life_stage_names,
-          COALESCE(array_agg(DISTINCT ls.id) FILTER (WHERE ls.id IS NOT NULL), '{}') AS life_stage_ids,
+          COALESCE(array_agg(DISTINCT ls.id::text) FILTER (WHERE ls.id IS NOT NULL), '{}') AS life_stage_ids,
           COALESCE(array_agg(DISTINCT s.name) FILTER (WHERE s.name IS NOT NULL), '{}') AS specialization_names,
-          COALESCE(array_agg(DISTINCT s.id) FILTER (WHERE s.id IS NOT NULL), '{}') AS specialization_ids,
+          COALESCE(array_agg(DISTINCT s.id::text) FILTER (WHERE s.id IS NOT NULL), '{}') AS specialization_ids,
           COALESCE(array_agg(DISTINCT qc.name) FILTER (WHERE qc.name IS NOT NULL), '{}') AS quiz_concern_names,
-          COALESCE(array_agg(DISTINCT qc.id) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids,
+          COALESCE(array_agg(DISTINCT qc.id::text) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids,
           COALESCE(array_agg(DISTINCT ds.slug) FILTER (WHERE ds.slug IS NOT NULL), '{}') AS slugs
         FROM doctors d
         LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
@@ -35,12 +35,11 @@ export const doctorsController = {
       params.push(limit);
 
       const { rows } = await query(sql, params);
-
       const formattedRows = rows.map(row => ({
         ...row,
-        specialization: row.specialization_names.length > 0 
-          ? row.specialization_names.join(', ') 
-          : row.specialization
+        specialization: row.specialization_names?.length > 0
+          ? row.specialization_names.join(', ')
+          : row.specialization,
       }));
 
       res.json({
@@ -61,11 +60,11 @@ export const doctorsController = {
           COALESCE(array_agg(DISTINCT c.slug) FILTER (WHERE c.slug IS NOT NULL), '{}') AS category_slugs,
           COALESCE(array_agg(DISTINCT c.name) FILTER (WHERE c.name IS NOT NULL), '{}') AS category_names,
           COALESCE(array_agg(DISTINCT ls.name) FILTER (WHERE ls.name IS NOT NULL), '{}') AS life_stage_names,
-          COALESCE(array_agg(DISTINCT ls.id) FILTER (WHERE ls.id IS NOT NULL), '{}') AS life_stage_ids,
+          COALESCE(array_agg(DISTINCT ls.id::text) FILTER (WHERE ls.id IS NOT NULL), '{}') AS life_stage_ids,
           COALESCE(array_agg(DISTINCT s.name) FILTER (WHERE s.name IS NOT NULL), '{}') AS specialization_names,
-          COALESCE(array_agg(DISTINCT s.id) FILTER (WHERE s.id IS NOT NULL), '{}') AS specialization_ids,
+          COALESCE(array_agg(DISTINCT s.id::text) FILTER (WHERE s.id IS NOT NULL), '{}') AS specialization_ids,
           COALESCE(array_agg(DISTINCT qc.name) FILTER (WHERE qc.name IS NOT NULL), '{}') AS quiz_concern_names,
-          COALESCE(array_agg(DISTINCT qc.id) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids,
+          COALESCE(array_agg(DISTINCT qc.id::text) FILTER (WHERE qc.id IS NOT NULL), '{}') AS quiz_concern_ids,
           COALESCE(array_agg(DISTINCT ds.slug) FILTER (WHERE ds.slug IS NOT NULL), '{}') AS slugs
         FROM doctors d
         LEFT JOIN doctor_categories dc ON dc.doctor_id = d.id
@@ -82,9 +81,8 @@ export const doctorsController = {
       `, [req.params.id]);
 
       if (!rows.length) return res.status(404).json({ error: 'Врач не найден' });
-      
       const doctor = rows[0];
-      if (doctor.specialization_names && doctor.specialization_names.length > 0) {
+      if (doctor.specialization_names?.length > 0) {
         doctor.specialization = doctor.specialization_names.join(', ');
       }
 
@@ -101,13 +99,11 @@ export const doctorsController = {
 
   async create(req, res) {
     try {
-      console.log("BODY:");
-      console.log(req.body);
       const {
         name, specialization, degree, experience, photo_url, about,
         helps, diagnostics, education, price, category_slug,
         category_slugs, tier, active_until, is_active,
-        life_stage_ids, specialization_ids, quiz_concern_ids, slugs, 
+        life_stage_ids, specialization_ids, quiz_concern_ids, slugs,
       } = req.body;
 
       const { rows } = await query(
@@ -122,26 +118,9 @@ export const doctorsController = {
       );
       const doctor = rows[0];
 
-      console.log({
-        category_slugs,
-        life_stage_ids,
-        specialization_ids,
-        quiz_concern_ids
-      });
+      await _setRelations(doctor.id, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids, slugs);
+      await _updateSlugMappings(slugs, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids);
 
-      console.log("CALL _setRelations");
-
-      await _setRelations(
-        doctor.id,
-        category_slugs,
-        life_stage_ids,
-        specialization_ids,
-        quiz_concern_ids,
-        slugs
-      );
-
-      console.log("DONE _setRelations");
-      
       res.json({ doctor });
     } catch (err) {
       console.error(err);
@@ -174,6 +153,8 @@ export const doctorsController = {
       if (!rows.length) return res.status(404).json({ error: 'Врач не найден' });
 
       await _setRelations(req.params.id, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids, slugs);
+      await _updateSlugMappings(slugs, category_slugs, life_stage_ids, specialization_ids, quiz_concern_ids);
+
       res.json({ doctor: rows[0] });
     } catch (err) {
       console.error(err);
@@ -191,17 +172,9 @@ export const doctorsController = {
   },
 };
 
-// Вынесли функцию из объекта контроллера наружу, исправив скобки
+// ── Связи врача ───────────────────────────────────────────────────
 async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializationIds, quizConcernIds, slugs) {
-  console.log("SET RELATIONS", {
-    doctorId,
-    categorySlugs,
-    lifeStageIds,
-    specializationIds,
-    quizConcernIds
-  });
   if (Array.isArray(categorySlugs)) {
-    console.log("CATEGORY INSERT", categorySlugs);
     await query('DELETE FROM doctor_categories WHERE doctor_id = $1', [doctorId]);
     for (const slug of categorySlugs) {
       await query(
@@ -210,9 +183,7 @@ async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializati
       );
     }
   }
-
   if (Array.isArray(lifeStageIds)) {
-    console.log("LIFE INSERT", lifeStageIds);
     await query('DELETE FROM doctor_life_stages WHERE doctor_id = $1', [doctorId]);
     for (const id of lifeStageIds) {
       await query(
@@ -221,9 +192,7 @@ async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializati
       );
     }
   }
-
   if (Array.isArray(specializationIds)) {
-    console.log("SPEC INSERT", specializationIds);
     await query('DELETE FROM doctor_specializations WHERE doctor_id = $1', [doctorId]);
     for (const id of specializationIds) {
       await query(
@@ -232,9 +201,7 @@ async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializati
       );
     }
   }
-
   if (Array.isArray(slugs)) {
-    console.log("SLUG INSERT", slugs);
     await query('DELETE FROM doctor_slugs WHERE doctor_id = $1', [doctorId]);
     for (const slug of slugs) {
       await query(
@@ -243,15 +210,79 @@ async function _setRelations(doctorId, categorySlugs, lifeStageIds, specializati
       );
     }
   }
-
   if (Array.isArray(quizConcernIds)) {
-    console.log("QUIZ INSERT", quizConcernIds);
     await query('DELETE FROM doctor_quiz_concerns WHERE doctor_id = $1', [doctorId]);
     for (const id of quizConcernIds) {
       await query(
         'INSERT INTO doctor_quiz_concerns (doctor_id, quiz_concern_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
         [doctorId, id]
       );
+    }
+  }
+}
+
+// ── Обновление slug_mappings — НАКАПЛИВАЕТ данные ─────────────────
+// При каждом сохранении врача добавляем его данные к маппингу slug
+// Если slug уже есть — добавляем новые связи (не удаляем старые)
+async function _updateSlugMappings(slugs, categorySlugs, lifeStageIds, specializationIds, quizConcernIds) {
+  if (!Array.isArray(slugs) || slugs.length === 0) return;
+
+  for (const slug of slugs) {
+    if (!slug) continue;
+
+    // Создаём slug в таблице если ещё нет
+    await query(
+      `INSERT INTO slug_mappings (slug) VALUES ($1)
+       ON CONFLICT (slug) DO UPDATE SET updated_at = NOW()`,
+      [slug]
+    );
+
+    // Добавляем категории (ON CONFLICT DO NOTHING = накапливаем)
+    if (Array.isArray(categorySlugs)) {
+      for (const catSlug of categorySlugs) {
+        if (catSlug) {
+          await query(
+            'INSERT INTO slug_categories (slug, category_slug) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [slug, catSlug]
+          );
+        }
+      }
+    }
+
+    // Добавляем этапы жизни
+    if (Array.isArray(lifeStageIds)) {
+      for (const id of lifeStageIds) {
+        if (id) {
+          await query(
+            'INSERT INTO slug_life_stages (slug, life_stage_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [slug, id]
+          );
+        }
+      }
+    }
+
+    // Добавляем профессии
+    if (Array.isArray(specializationIds)) {
+      for (const id of specializationIds) {
+        if (id) {
+          await query(
+            'INSERT INTO slug_specializations (slug, specialization_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [slug, id]
+          );
+        }
+      }
+    }
+
+    // Добавляем варианты квиза
+    if (Array.isArray(quizConcernIds)) {
+      for (const id of quizConcernIds) {
+        if (id) {
+          await query(
+            'INSERT INTO slug_quiz_concerns (slug, quiz_concern_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+            [slug, id]
+          );
+        }
+      }
     }
   }
 }
