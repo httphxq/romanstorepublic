@@ -1,7 +1,3 @@
-/**
- * validate.js — централизованная валидация входящих данных
- */
-
 const ALLOWED_CONTACT_METHODS = ['phone', 'telegram', 'whatsapp'];
 const ALLOWED_LEAD_TYPES      = ['book', 'question', 'feedback'];
 const ALLOWED_LEAD_STATUSES   = ['new', 'processed', 'closed'];
@@ -88,6 +84,74 @@ export function validateReview(req, res, next) {
     if (isNaN(r) || r < 1 || r > 5) {
       return err(res, 'Рейтинг должен быть от 1 до 5', 'rating');
     }
+  }
+  next();
+}
+
+export function validateProduct(req, res, next) {
+  const { name, price, image_url, shop_url, category, description } = req.body;
+
+  if (!name || typeof name !== 'string' || name.trim().length < 2) {
+    return err(res, 'Название товара обязательно', 'name');
+  }
+  if (name.length > 200) {
+    return err(res, 'Название слишком длинное', 'name');
+  }
+
+  const p = parseFloat(price);
+  if (price === undefined || price === null || isNaN(p) || p < 0) {
+    return err(res, 'Цена обязательна и должна быть положительным числом', 'price');
+  }
+  if (p > 100000000) {
+    return err(res, 'Цена слишком велика', 'price');
+  }
+
+  if (description && description.length > 2000) {
+    return err(res, 'Описание слишком длинное', 'description');
+  }
+  if (image_url && (typeof image_url !== 'string' || image_url.length > 500)) {
+    return err(res, 'Некорректная ссылка на изображение', 'image_url');
+  }
+  if (shop_url && (typeof shop_url !== 'string' || shop_url.length > 500)) {
+    return err(res, 'Некорректная ссылка на магазин', 'shop_url');
+  }
+  if (category && (typeof category !== 'string' || category.length > 100)) {
+    return err(res, 'Некорректная категория', 'category');
+  }
+  next();
+}
+
+export function validateEvent(req, res, next) {
+  const { title, event_date } = req.body;
+  if (!title || typeof title !== 'string' || title.trim().length < 3) {
+    return err(res, 'Заголовок мероприятия обязателен', 'title');
+  }
+  if (title.length > 300) {
+    return err(res, 'Заголовок слишком длинный', 'title');
+  }
+  if (event_date && isNaN(Date.parse(event_date))) {
+    return err(res, 'Некорректная дата мероприятия', 'event_date');
+  }
+  next();
+}
+
+export function validateEventSignup(req, res, next) {
+  const { fullName, contactMethod, contact } = req.body;
+
+  if (!fullName || typeof fullName !== 'string' || fullName.trim().length < 2) {
+    return err(res, 'ФИО обязательно', 'fullName');
+  }
+  if (fullName.length > 200) {
+    return err(res, 'ФИО слишком длинное', 'fullName');
+  }
+  if (!contactMethod || !ALLOWED_CONTACT_METHODS.includes(contactMethod)) {
+    return err(res, 'Выберите способ связи', 'contactMethod');
+  }
+  if (!contact || typeof contact !== 'string' || contact.trim().length < 3) {
+    return err(res, 'Контакт обязателен (минимум 3 символа)', 'contact');
+  }
+  if (contact.length > 200) {
+    return err(res, 'Контакт слишком длинный', 'contact');
   }
   next();
 }

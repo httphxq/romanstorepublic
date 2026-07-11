@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import helmet from 'helmet';
@@ -15,16 +16,41 @@ const app  = express();
 const PORT = process.env.PORT || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-// ── Логгер (простой, без зависимостей) ──────────────────────────
+// Если сайт стоит за nginx/облачным прокси — без этого express-rate-limit
+// видит IP прокси вместо IP реального посетителя, и лимиты перестают
+// работать (либо банят всех разом). В .env добавьте TRUST_PROXY=1.
+if (process.env.TRUST_PROXY) {
+  app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : Number(process.env.TRUST_PROXY));
+}
+
 const log = {
   info:  (...args) => console.log(`[${new Date().toISOString()}] INFO `, ...args),
   warn:  (...args) => console.warn(`[${new Date().toISOString()}] WARN `, ...args),
   error: (...args) => console.error(`[${new Date().toISOString()}] ERROR`, ...args),
 };
 
-// ── Helmet ───────────────────────────────────────────────────────
+// ── Проверка обязательных секретов ───────────────────────────────
+if (IS_PROD) {
+  const missing = ['JWT_SECRET', 'ADMIN_PASSWORD', 'DB_PASSWORD']
+    .filter((key) => !process.env[key]);
+  if (missing.length) {
+    log.error(`Отсутствуют обязательные переменные окружения: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+  if (process.env.JWT_SECRET.length < 32) {
+    log.error('JWT_SECRET слишком короткий — нужно минимум 32 символа');
+    process.exit(1);
+  }
+  if (process.env.ADMIN_PASSWORD.length < 12) {
+    log.error('ADMIN_PASSWORD слишком короткий — нужно минимум 12 символов');
+    process.exit(1);
+  }
+} else if (!process.env.JWT_SECRET) {
+  process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
+  log.warn('JWT_SECRET не задан в .env — сгенерирован временный (только для разработки, токены слетят при перезапуске)');
+}
+
 app.use(helmet({
-  // CSP отключаем только в разработке — в проде включить и настроить
   contentSecurityPolicy: IS_PROD ? {
     directives: {
       defaultSrc:  ["'self'"],
@@ -38,14 +64,12 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 
-// ── CORS ─────────────────────────────────────────────────────────
 const ALLOWED_ORIGINS = IS_PROD
   ? (process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean)
   : ['http://localhost:3000', 'http://localhost:5173', 'http://127.0.0.1:3000'];
 
 app.use(cors({
   origin: (origin, callback) => {
-    // Разрешаем запросы без origin (Postman, мобильные)
     if (!origin) return callback(null, true);
     if (!IS_PROD || ALLOWED_ORIGINS.includes(origin)) {
       return callback(null, true);
@@ -56,11 +80,8 @@ app.use(cors({
   credentials: true,
 }));
 
-// ── Размер запроса ───────────────────────────────────────────────
 app.use(express.json({ limit: '100kb' }));
 
-// ── Rate limit ───────────────────────────────────────────────────
-// Общий лимит на API
 app.use('/api', rateLimit({
   windowMs: 60 * 1000,
   max: 200,
@@ -69,35 +90,29 @@ app.use('/api', rateLimit({
   legacyHeaders: false,
 }));
 
-// Строгий лимит на отправку заявок
 app.use('/api/leads', rateLimit({
   windowMs: 60 * 1000,
   max: 5,
   message: { error: 'Подождите перед следующей отправкой' },
 }));
 
-// Лимит на логин в админку
 app.use('/api/admin/login', rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 минут
+  windowMs: 15 * 60 * 1000,
   max: 10,
   message: { error: 'Слишком много попыток входа' },
 }));
 
-// ── Логирование запросов ─────────────────────────────────────────
 app.use((req, _res, next) => {
   if (!req.path.startsWith('/api')) return next();
   log.info(`${req.method} ${req.path}`);
   next();
 });
 
-// ── API ──────────────────────────────────────────────────────────
 app.use('/api', routes);
 
-// ── Статика ──────────────────────────────────────────────────────
 app.use('/admin-panel', express.static(path.join(__dirname, '../admin')));
 app.use(express.static(path.join(__dirname, '../frontend')));
 
-// ── Fallback для SPA ─────────────────────────────────────────────
 app.get('*', (req, res) => {
   if (req.path.startsWith('/api')) {
     return res.status(404).json({ error: 'Not found' });
@@ -111,29 +126,22 @@ app.get('*', (req, res) => {
   });
 });
 
-// ── Централизованный обработчик ошибок ───────────────────────────
-// Должен быть ПОСЛЕДНИМ middleware
 app.use((err, req, res, _next) => {
   log.error(`${req.method} ${req.path} →`, err.message);
 
-  // CORS ошибка
   if (err.message === 'Not allowed by CORS') {
     return res.status(403).json({ error: 'Доступ запрещён' });
   }
-
-  // Ошибка парсинга JSON
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'Неверный формат данных' });
   }
 
-  // Всё остальное
   const status = err.status || err.statusCode || 500;
   res.status(status).json({
     error: IS_PROD ? 'Внутренняя ошибка сервера' : err.message,
   });
 });
 
-// ── Запуск ───────────────────────────────────────────────────────
 app.listen(PORT, () => {
   log.info(`🌸 ROMANSTORE — ГИД запущен`);
   log.info(`   Сайт:    http://localhost:${PORT}`);

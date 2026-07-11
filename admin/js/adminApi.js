@@ -53,6 +53,21 @@ export class AdminApi {
   updateArticle(id, data)      { return this.req('PUT', `/admin/articles/${id}`, data); }
   deleteArticle(id)            { return this.req('DELETE', `/admin/articles/${id}`); }
 
+  // Мероприятия
+  getEvents()              { return this.req('GET', '/admin/events'); }
+  createEvent(data)        { return this.req('POST', '/admin/events', data); }
+  updateEvent(id, data)    { return this.req('PUT', `/admin/events/${id}`, data); }
+  deleteEvent(id)          { return this.req('DELETE', `/admin/events/${id}`); }
+
+  // Заявки на мероприятия
+  getEventSignups(params = {}) {
+    const q = new URLSearchParams(params).toString();
+    return this.req('GET', `/admin/event-signups${q ? '?' + q : ''}`);
+  }
+  updateEventSignupStatus(id, status) {
+    return this.req('PATCH', `/admin/event-signups/${id}/status`, { status });
+  }
+
   // Отзывы
   getReviews()                  { return this.req('GET', '/admin/reviews'); }
   createReview(data)            { return this.req('POST', '/admin/reviews', data); }
@@ -94,6 +109,12 @@ export function sidebarHTML(active) {
       </a>
       <a class="sidebar__link ${active === 'articles' ? 'active' : ''}" href="articles.html">
         <span class="sidebar__link-icon">📄</span> Статьи
+      </a>
+      <a class="sidebar__link ${active === 'events' ? 'active' : ''}" href="events.html">
+        <span class="sidebar__link-icon">🎉</span> Мероприятия
+      </a>
+      <a class="sidebar__link ${active === 'event-signups' ? 'active' : ''}" href="event-signups.html">
+        <span class="sidebar__link-icon">📝</span> Заявки на мероприятия
       </a>
       <a class="sidebar__link ${active === 'reviews'  ? 'active' : ''}" href="reviews.html">
         <span class="sidebar__link-icon">⭐</span> Отзывы

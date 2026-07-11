@@ -9,8 +9,8 @@ export function adminAuth(req, res, next) {
   }
   const token = auth.slice(7);
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    if (payload.role !== 'admin') throw new Error();
+    const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    if (payload.role !== 'admin') throw new Error('not admin');
     req.admin = payload;
     next();
   } catch {

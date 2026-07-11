@@ -215,3 +215,39 @@ CREATE INDEX IF NOT EXISTS idx_spec_categories_spec      ON specialization_categ
 CREATE INDEX IF NOT EXISTS idx_spec_categories_cat       ON specialization_categories(category_slug);
 CREATE INDEX IF NOT EXISTS idx_spec_concerns_spec        ON specialization_concerns(specialization_id);
 CREATE INDEX IF NOT EXISTS idx_spec_concerns_concern     ON specialization_concerns(quiz_concern_id);
+
+-- ===================== МЕРОПРИЯТИЯ =====================
+CREATE TABLE IF NOT EXISTS events (
+  id           SERIAL PRIMARY KEY,
+  title        VARCHAR(500) NOT NULL,
+  subtitle     TEXT,
+  tag          VARCHAR(100),
+  excerpt      TEXT,
+  content      TEXT,
+  image_url    TEXT,
+  event_date   TIMESTAMP,
+  location     VARCHAR(300),
+  -- Прошедшее / предстоящее — выставляется вручную в админке
+  is_past      BOOLEAN DEFAULT FALSE,
+  is_active    BOOLEAN DEFAULT TRUE,
+  is_featured  BOOLEAN DEFAULT FALSE,
+  published_at TIMESTAMP DEFAULT NOW(),
+  created_at   TIMESTAMP DEFAULT NOW()
+);
+
+-- ===================== ЗАЯВКИ НА МЕРОПРИЯТИЯ =====================
+CREATE TABLE IF NOT EXISTS event_signups (
+  id              SERIAL PRIMARY KEY,
+  event_id        INTEGER REFERENCES events(id) ON DELETE CASCADE,
+  event_title     VARCHAR(500),
+  full_name       VARCHAR(200) NOT NULL,
+  contact_method  VARCHAR(50),
+  contact         VARCHAR(200) NOT NULL,
+  status          VARCHAR(50) DEFAULT 'new',
+  created_at      TIMESTAMP DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_active        ON events(is_active, event_date DESC);
+CREATE INDEX IF NOT EXISTS idx_events_past          ON events(is_past);
+CREATE INDEX IF NOT EXISTS idx_event_signups_event  ON event_signups(event_id);
+CREATE INDEX IF NOT EXISTS idx_event_signups_status ON event_signups(status);

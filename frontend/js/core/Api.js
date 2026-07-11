@@ -1,7 +1,3 @@
-/**
- * API class
- * Все запросы к бэкенду — через этот класс
- */
 export class Api {
   constructor(baseUrl = '') {
     this.baseUrl = baseUrl || window.location.origin;
@@ -54,6 +50,20 @@ export class Api {
     return this.get(`/articles/${id}`);
   }
 
+  // ---- Events ----
+  async getEvents(params = {}) {
+    const query = new URLSearchParams(params).toString();
+    return this.get(`/events${query ? '?' + query : ''}`);
+  }
+
+  async getEventById(id) {
+    return this.get(`/events/${id}`);
+  }
+
+  async submitEventSignup(eventId, data) {
+    return this.post(`/events/${eventId}/signup`, data);
+  }
+
   // ---- Leads ----
   async submitLead(data) {
     return this.post('/leads', data);
@@ -99,5 +109,4 @@ export class Api {
   }
 }
 
-// Синглтон для использования во всём приложении
 export const api = new Api();

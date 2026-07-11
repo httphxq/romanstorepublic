@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Мероприятия — ROMANSTORE ГИД</title>
+  <link rel="stylesheet" href="css/reset.css" />
+  <link rel="stylesheet" href="css/variables.css" />
+  <link rel="stylesheet" href="css/main.css" />
+</head>
+<body>
+
+<div class="page-wrapper">
+  <div class="page-content">
+
+    <header class="header">
+      <a href="javascript:history.back()" class="header__back">Назад</a>
+      <a href="index.html" class="header__logo">ROMANSTORE — ГИД</a>
+    </header>
+
+    <section class="articles-hero">
+      <h1 class="articles-hero__title">Мероприятия</h1>
+      <p class="articles-hero__sub">Встречи, лекции и события для будущих и молодых мам</p>
+    </section>
+
+    <!-- Предстоящие -->
+    <div class="articles-grid" id="events-upcoming-grid">
+      <div class="article-card-full" style="opacity:0.4;">
+        <div class="article-card-full__img"></div>
+        <div class="article-card-full__body">
+          <div style="height:12px;background:rgba(0,0,0,0.08);border-radius:6px;margin-bottom:8px;"></div>
+          <div style="height:20px;background:rgba(0,0,0,0.08);border-radius:6px;margin-bottom:8px;"></div>
+          <div style="height:40px;background:rgba(0,0,0,0.05);border-radius:6px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Прошедшие / репортажи -->
+    <section id="events-past-section" style="display:none; margin-top:8px;">
+      <div class="articles-preview__header" style="padding:0 20px;">
+        <h2 class="articles-preview__title">Прошедшие мероприятия</h2>
+        <p class="articles-preview_sub">Репортажи с наших встреч</p>
+      </div>
+      <div class="articles-grid" id="events-past-grid"></div>
+    </section>
+
+    <!-- CTA Block -->
+    <div style="padding: 24px 20px; text-align:center;" class="fade-in">
+      <div class="quiz-cta-block">
+        <h3 class="quiz-cta-block__title">Подобрать специалиста</h3>
+        <p class="quiz-cta-block__sub">Найдём подходящего врача под ваш запрос и этап</p>
+        <a href="specialists.html" class="btn btn--outline btn--full">Подобрать специалиста</a>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<footer class="footer">
+  <div class="footer__logo">ROMANSTORE — ГИД</div>
+  <div class="footer__links">
+    <a href="agreement.html" class="footer__link">Пользовательское соглашение</a>
+    <a href="privacy.html" class="footer__link">Политика конфиденциальности</a>
+    <a href="consent.html" class="footer__link">Согласие на обработку данных</a>
+  </div>
+  <div>
+    <div class="footer__social-title">Мы в социальных сетях</div>
+    <div class="footer__links">
+      <a href="#" class="footer__link">Instagram</a>
+      <a href="#" class="footer__link">Telegram</a>
+    </div>
+  </div>
+  <a href="feedback.html" class="footer__link">Обратная связь</a>
+  <div class="footer__disclaimer">
+    ROMANSTORE — ГИД является информационной платформой и не оказывает медицинские услуги.
+    Все материалы носят ознакомительный характер. Ответственность за медицинские решения несёт специалист.
+  </div>
+  <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
+</footer>
+
+<script type="module" src="js/pages/EventsPage.js"></script>
+</body>
+</html>

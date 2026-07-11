@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Мероприятия — Админка</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+<div class="admin-layout">
+  <div class="sidebar" id="sidebar"></div>
+  <div class="main-content">
+    <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div class="page-title">Мероприятия</div>
+        <div class="page-subtitle">Встречи, лекции и события</div>
+      </div>
+      <button class="btn-primary" style="width:auto;" onclick="openAddModal()">+ Добавить мероприятие</button>
+    </div>
+
+    <div style="background:#FDF8F3;border:1px solid #E8D5C0;border-radius:12px;padding:14px 18px;margin-bottom:20px;font-size:13px;color:#7A6050;line-height:1.6;">
+      <b>Статус мероприятия выставляется вручную:</b><br>
+      🎉 <b>Предстоящее</b> — показывается в разделе «Предстоящие», доступна запись.<br>
+      📋 <b>Прошедшее</b> — переносится в «Прошедшие / репортажи», запись отключена.
+    </div>
+
+    <div class="table-card">
+      <div id="events-count" style="font-size:13px;color:#A89080;margin-bottom:16px;"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>Заголовок</th><th>Дата</th><th>Место</th>
+              <th>Статус</th><th>Записей</th><th>Действия</th>
+            </tr>
+          </thead>
+          <tbody id="events-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Модалка -->
+<div class="modal-overlay" id="event-modal">
+  <div class="modal" style="max-height:90vh;overflow-y:auto;max-width:640px;">
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <div class="modal-title" id="modal-title">Добавить мероприятие</div>
+    <div id="modal-error" class="error-msg"></div>
+    <input type="hidden" id="e-id" />
+
+    <div class="form-group">
+      <label class="form-label">Заголовок *</label>
+      <input class="form-input" id="e-title" placeholder="Название мероприятия" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Подзаголовок</label>
+      <input class="form-input" id="e-subtitle" />
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+      <div class="form-group">
+        <label class="form-label">Дата и время</label>
+        <input class="form-input" id="e-date" type="datetime-local" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Статус</label>
+        <select class="form-input" id="e-past">
+          <option value="false" selected>🎉 Предстоящее</option>
+          <option value="true">📋 Прошедшее (репортаж)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Место проведения</label>
+        <input class="form-input" id="e-location" placeholder="Москва, ул. Примерная, 1" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Тег</label>
+        <input class="form-input" id="e-tag" placeholder="Лекция / Встреча / Мастер-класс" />
+      </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="form-label">Фото мероприятия (URL)</label>
+        <input class="form-input" id="e-image" placeholder="https://..." />
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Краткое описание (для карточки)</label>
+      <textarea class="form-input" id="e-excerpt" rows="2" placeholder="Краткое описание..."></textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Полный текст (HTML)</label>
+      <textarea class="form-input" id="e-content" rows="8" placeholder="<p>Описание мероприятия...</p>"></textarea>
+    </div>
+
+    <button class="btn-primary" style="margin-top:16px;" onclick="saveEvent()">Сохранить</button>
+  </div>
+</div>
+
+<script type="module">
+import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
+if (!guardAdmin()) throw new Error('not auth');
+document.getElementById('sidebar').innerHTML = sidebarHTML('events');
+
+async function load() {
+  const data = await adminApi.getEvents();
+  const events = data?.events || [];
+
+  const upcoming = events.filter(e => !e.is_past).length;
+  document.getElementById('events-count').textContent =
+    `Всего: ${events.length} (🎉 Предстоящих: ${upcoming}, 📋 Прошедших: ${events.length - upcoming})`;
+
+  const tbody = document.getElementById('events-tbody');
+  if (!events.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#A89080;padding:32px;">Мероприятий пока нет</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = events.map(e => `
+    <tr>
+      <td>${e.id}</td>
+      <td style="max-width:220px;">
+        ${e.image_url ? `<img src="${e.image_url}" style="width:32px;height:32px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px;">` : ''}
+        <b>${e.title}</b>
+      </td>
+      <td style="font-size:12px;">${e.event_date ? new Date(e.event_date).toLocaleString('ru', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '—'}</td>
+      <td style="font-size:12px;color:#A89080;">${e.location || '—'}</td>
+      <td>
+        <span class="badge ${e.is_past ? 'badge-standard' : 'badge-featured'}">
+          ${e.is_past ? '📋 Прошедшее' : '🎉 Предстоящее'}
+        </span>
+      </td>
+      <td style="font-size:12px;color:#A89080;">${e.signup_count > 0 ? `📝 ${e.signup_count}` : '—'}</td>
+      <td style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(e).replace(/'/g,"&#39;")})'>Ред.</button>
+        <button class="btn-delete" onclick="deleteEvent(${e.id})">Удалить</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function toDatetimeLocal(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function clearForm() {
+  ['e-title','e-subtitle','e-location','e-tag','e-image','e-excerpt','e-content','e-date'].forEach(
+    id => document.getElementById(id).value = ''
+  );
+  document.getElementById('e-past').value = 'false';
+  document.getElementById('e-id').value    = '';
+  document.getElementById('modal-error').textContent = '';
+}
+
+window.openAddModal = () => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Добавить мероприятие';
+  document.getElementById('event-modal').classList.add('active');
+};
+
+window.openEditModal = (e) => {
+  clearForm();
+  document.getElementById('modal-title').textContent = 'Редактировать мероприятие';
+  document.getElementById('e-id').value       = e.id;
+  document.getElementById('e-title').value    = e.title || '';
+  document.getElementById('e-subtitle').value = e.subtitle || '';
+  document.getElementById('e-date').value     = toDatetimeLocal(e.event_date);
+  document.getElementById('e-location').value = e.location || '';
+  document.getElementById('e-tag').value      = e.tag || '';
+  document.getElementById('e-past').value     = e.is_past ? 'true' : 'false';
+  document.getElementById('e-image').value    = e.image_url || '';
+  document.getElementById('e-excerpt').value  = e.excerpt || '';
+  document.getElementById('e-content').value  = e.content || '';
+
+  document.getElementById('event-modal').classList.add('active');
+};
+
+window.closeModal = () => {
+  document.getElementById('event-modal').classList.remove('active');
+};
+
+window.saveEvent = async () => {
+  const title = document.getElementById('e-title').value.trim();
+  if (!title) {
+    document.getElementById('modal-error').textContent = 'Заголовок обязателен';
+    return;
+  }
+
+  const dateVal = document.getElementById('e-date').value;
+
+  const payload = {
+    title,
+    subtitle:    document.getElementById('e-subtitle').value.trim() || null,
+    tag:         document.getElementById('e-tag').value.trim() || null,
+    is_past:     document.getElementById('e-past').value === 'true',
+    location:    document.getElementById('e-location').value.trim() || null,
+    image_url:   document.getElementById('e-image').value.trim() || null,
+    excerpt:     document.getElementById('e-excerpt').value.trim() || null,
+    content:     document.getElementById('e-content').value.trim() || null,
+    event_date:  dateVal ? new Date(dateVal).toISOString() : null,
+  };
+
+  const editId = document.getElementById('e-id').value;
+  const res = editId
+    ? await adminApi.updateEvent(editId, payload)
+    : await adminApi.createEvent(payload);
+
+  if (res?.event) { closeModal(); load(); }
+  else document.getElementById('modal-error').textContent = res?.error || 'Ошибка';
+};
+
+window.deleteEvent = async (id) => {
+  if (!confirm('Скрыть мероприятие?')) return;
+  await adminApi.deleteEvent(id);
+  load();
+};
+
+load();
+</script>
+</body>
+</html>

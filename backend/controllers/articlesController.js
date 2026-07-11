@@ -1,4 +1,25 @@
+import sanitizeHtml from 'sanitize-html';
 import { query } from '../config/db.js';
+
+const SANITIZE_OPTIONS = {
+  allowedTags: [
+    'p', 'br', 'b', 'strong', 'i', 'em', 'u', 'a', 'ul', 'ol', 'li',
+    'h2', 'h3', 'h4', 'blockquote', 'img', 'span',
+  ],
+  allowedAttributes: {
+    a:   ['href', 'target', 'rel'],
+    img: ['src', 'alt'],
+  },
+  allowedSchemes: ['http', 'https', 'mailto'],
+  transformTags: {
+    a: sanitizeHtml.simpleTransform('a', { rel: 'noopener noreferrer' }),
+  },
+};
+
+function cleanContent(html) {
+  if (!html) return html;
+  return sanitizeHtml(html, SANITIZE_OPTIONS);
+}
 
 export const articlesController = {
 
@@ -79,7 +100,7 @@ export const articlesController = {
         `INSERT INTO articles
            (title, subtitle, tag, excerpt, content, image_url, partner_name, partner_logo_url, is_featured)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-        [title, subtitle || null, tag || null, excerpt || null, content || null,
+        [title, subtitle || null, tag || null, excerpt || null, cleanContent(content) || null,
          image_url || null, partner_name || null, partner_logo_url || null,
          is_featured === true || is_featured === 'true']
       );
@@ -108,7 +129,7 @@ export const articlesController = {
          SET title=$2, subtitle=$3, tag=$4, excerpt=$5, content=$6,
              image_url=$7, partner_name=$8, partner_logo_url=$9, is_featured=$10
          WHERE id=$1 RETURNING *`,
-        [req.params.id, title, subtitle, tag, excerpt, content,
+        [req.params.id, title, subtitle, tag, excerpt, cleanContent(content),
          image_url, partner_name, partner_logo_url,
          is_featured === true || is_featured === 'true']
       );

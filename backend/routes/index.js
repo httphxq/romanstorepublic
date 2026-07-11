@@ -1,6 +1,8 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { doctorsController }    from '../controllers/doctorsController.js';
 import { articlesController }   from '../controllers/articlesController.js';
+import { eventsController }     from '../controllers/eventsController.js';
 import { leadsController }      from '../controllers/leadsController.js';
 import { quizController }       from '../controllers/quizController.js';
 import { adminController }      from '../controllers/adminController.js';
@@ -12,10 +14,18 @@ import { professionsController } from '../controllers/professionsController.js';
 
 import {
   validateLead, validateLeadStatus,
-  validateDoctor, validateArticle, validateReview,
+  validateDoctor, validateArticle, validateReview, validateProduct,
+  validateEvent, validateEventSignup,
 } from '../middleware/validate.js';
 
 const router = Router();
+
+// Отдельный лимит на запись на мероприятие (защита от спама формы)
+const eventSignupLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  message: { error: 'Подождите перед следующей отправкой' },
+});
 
 // ── Public ────────────────────────────────────────────────────────
 router.get('/doctors',           doctorsController.getAll);
@@ -24,16 +34,22 @@ router.get('/doctors/:id',       doctorsController.getById);
 router.get('/articles',          articlesController.getAll);
 router.get('/articles/:id',      articlesController.getById);
 
+router.get('/events',            eventsController.getAll);
+router.get('/events/:id',        eventsController.getById);
+router.post('/events/:id/signup', eventSignupLimiter, validateEventSignup, eventsController.signup);
+
 router.get('/reviews',           reviewsController.getPublic);
 router.get('/reviews/:id',       reviewsController.getById);
 
 router.get('/products',          productsController.getAll);
 
 // Справочники (публичные — нужны квизу и фронту)
-router.get('/dictionary/categories',       dictionaryController.getCategories); // <-- Добавили
+router.get('/dictionary/categories',       dictionaryController.getCategories);
 router.get('/dictionary/life-stages',      dictionaryController.getLifeStages);
 router.get('/dictionary/specializations',  dictionaryController.getSpecializations);
 router.get('/dictionary/quiz-concerns',    dictionaryController.getQuizConcerns);
+router.get('/dictionary/professions',      professionsController.getAll);
+router.get('/dictionary/professions/:id',  professionsController.getById);
 
 router.post('/leads',            validateLead, leadsController.create);
 router.post('/quiz/match',       quizController.match);
@@ -65,22 +81,31 @@ router.delete('/admin/reviews/:id',           adminAuth, reviewsController.remov
 
 // ── Admin: Товары ────────────────────────────────────────────────
 router.get('/admin/products',                 adminAuth, productsController.getAll);
-router.post('/admin/products',                adminAuth, productsController.create);
-router.put('/admin/products/:id',             adminAuth, productsController.update);
+router.post('/admin/products',                adminAuth, validateProduct, productsController.create);
+router.put('/admin/products/:id',             adminAuth, validateProduct, productsController.update);
 router.delete('/admin/products/:id',          adminAuth, productsController.remove);
 
 // ── Admin: Справочники ───────────────────────────────────────────
-router.post('/admin/dictionary/categories',       adminAuth, dictionaryController.createCategory); // <-- Добавили
-router.delete('/admin/dictionary/categories/:id', adminAuth, dictionaryController.deleteCategory); // <-- Добавили
+router.post('/admin/dictionary/categories',       adminAuth, dictionaryController.createCategory);
+router.delete('/admin/dictionary/categories/:id', adminAuth, dictionaryController.deleteCategory);
 router.post('/admin/dictionary/specializations',   adminAuth, dictionaryController.createSpecialization);
 router.delete('/admin/dictionary/specializations/:id', adminAuth, dictionaryController.deleteSpecialization);
 router.post('/admin/dictionary/quiz-concerns',     adminAuth, dictionaryController.createQuizConcern);
 router.delete('/admin/dictionary/quiz-concerns/:id',   adminAuth, dictionaryController.deleteQuizConcern);
 
-router.get('/dictionary/professions', professionsController.getAll);
-router.get('/dictionary/professions/:id', professionsController.getById);
-router.post('/admin/professions', professionsController.create);
-router.put('/admin/professions/:id/mappings', professionsController.setMappings);
-router.delete('/admin/professions/:id', professionsController.remove);
+// ── Admin: Профессии ─────────────────────────────────────────────
+router.post('/admin/professions',              adminAuth, professionsController.create);
+router.put('/admin/professions/:id/mappings',  adminAuth, professionsController.setMappings);
+router.delete('/admin/professions/:id',        adminAuth, professionsController.remove);
+
+// ── Admin: Мероприятия ───────────────────────────────────────────
+router.get('/admin/events',                    adminAuth, eventsController.adminGetAll);
+router.post('/admin/events',                   adminAuth, validateEvent, eventsController.create);
+router.put('/admin/events/:id',                adminAuth, validateEvent, eventsController.update);
+router.delete('/admin/events/:id',             adminAuth, eventsController.remove);
+
+// ── Admin: Заявки на мероприятия ─────────────────────────────────
+router.get('/admin/event-signups',              adminAuth, eventsController.getSignups);
+router.patch('/admin/event-signups/:id/status', adminAuth, validateLeadStatus, eventsController.updateSignupStatus);
 
 export default router;
