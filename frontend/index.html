@@ -28,9 +28,12 @@
         <h1 class="hero__title">
           Готовые решения в сфере материнства<br/>От планирования до первых месяцев жизни малыша
         </h1>
-        <p class="hero__subtitle">
-          Пространство, созданное женщинами для женщин. Сервис, который объединяет специалистов, бренды и практические рекомендации — всё, чтобы чувствовать себя комфортно на каждом этапе.
-        </p>
+        <a href="events.html" class="choose__card">
+          <div>
+            <div class="choose__card-text">Мероприятия RÓMANSTORE</div>
+          </div>
+          <span class="choose__card-arrow"><img src="assets/icons/Arrowbrown.svg" alt="Arrow"></span>
+        </a>
         
       </div>
     </section>
@@ -64,13 +67,7 @@
           </div>
           <span class="choose__card-arrow"><img src="assets/icons/Arrowbrown.svg" alt="Arrow"></span>
         </a>
-        <a href="events.html" class="choose__card">
-          <div>
-            <div class="choose__card-text">Перейти к мероприятиям</div>
-            <div class="choose__card-sub">Встречи, лекции и события — предстоящие и прошедшие</div>
-          </div>
-          <span class="choose__card-arrow"><img src="assets/icons/Arrowbrown.svg" alt="Arrow"></span>
-        </a>
+        
       </div>
     </section>
 
@@ -227,27 +224,8 @@
   <button class="btn btn--primary" id="cookie-accept">Принять</button>
 </div>
 
-<script>
-  document.addEventListener('DOMContentLoaded', () => {
-    const banner = document.getElementById('cookie-banner');
-    const acceptBtn = document.getElementById('cookie-accept');
+<script src="js/cookieBanner.js"></script>
 
-    if (!banner || !acceptBtn) return;
-
-    // Показываем плашку плавно через 2 секунды (2000 миллисекунд)
-    if (!localStorage.getItem('cookieAccepted')) {
-      setTimeout(() => {
-        banner.classList.add('cookie-banner--visible');
-      }, 2000); 
-    }
-
-    // При клике записываем в память и убираем класс
-    acceptBtn.addEventListener('click', () => {
-      localStorage.setItem('cookieAccepted', 'true');
-      banner.classList.remove('cookie-banner--visible');
-    });
-  });
-</script>
 
 </body>
 </html>

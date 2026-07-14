@@ -1538,3 +1538,38 @@
   @include md { padding: 0 $px-tablet $sp-16; }
   @include lg { padding: 0 $px-desktop $sp-16; }
 }
+
+.events-tabs {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 0 0 24px;
+}
+
+.events-tab {
+  padding: 10px 22px;
+  border: 1px solid #6B5040;
+  background: transparent;
+  color: #6B5040;
+  border-radius: 999px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.events-tab.active {
+  background: #6B5040;
+  color: #fff;
+}
+
+.fade-in-form {
+  display: none; 
+  margin: 20px 20px 24px; 
+  padding: 20px; 
+  background: #FFF;
+  border: 1px solid #F0E8DF; 
+  border-radius:16px;
+  @include md { margin: $sp-24 $px-tablet; }
+  @include lg { margin: $sp-24 $px-desktop; }
+}
+

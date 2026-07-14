@@ -1,9 +1,29 @@
 import { query } from '../config/db.js';
 import { sendTelegramMessage } from '../services/telegram.js';
+import sanitizeHtml from 'sanitize-html';
+
+const SANITIZE_OPTIONS = {
+  allowedTags: [
+    'p', 'br', 'b', 'strong', 'i', 'em', 'u', 'a', 'ul', 'ol', 'li',
+    'h2', 'h3', 'h4', 'blockquote', 'img', 'span',
+  ],
+  allowedAttributes: {
+    a:   ['href', 'target', 'rel'],
+    img: ['src', 'alt'],
+  },
+  allowedSchemes: ['http', 'https', 'mailto'],
+  transformTags: {
+    a: sanitizeHtml.simpleTransform('a', { rel: 'noopener noreferrer' }),
+  },
+};
+
+function cleanContent(html) {
+  if (!html) return html;
+  return sanitizeHtml(html, SANITIZE_OPTIONS);
+}
 
 export const eventsController = {
 
-  // ── Публичное: список мероприятий ─────────────────────────────
   async getAll(req, res) {
     try {
       const { limit = 100 } = req.query;
@@ -23,7 +43,6 @@ export const eventsController = {
     }
   },
 
-  // ── Публичное: одно мероприятие ───────────────────────────────
   async getById(req, res) {
     try {
       const { rows } = await query(
@@ -38,7 +57,6 @@ export const eventsController = {
     }
   },
 
-  // ── Публичное: запись на мероприятие (только на предстоящие) ──
   async signup(req, res) {
     try {
       const { id } = req.params;
@@ -79,7 +97,6 @@ export const eventsController = {
     }
   },
 
-  // ── Admin: список всех мероприятий ────────────────────────────
   async adminGetAll(req, res) {
     try {
       const { rows } = await query(
@@ -107,7 +124,7 @@ export const eventsController = {
         `INSERT INTO events
            (title, subtitle, tag, excerpt, content, image_url, event_date, location, is_past, is_featured)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-        [title, subtitle || null, tag || null, excerpt || null, content || null,
+        [title, subtitle || null, tag || null, excerpt || null, cleanContent(content) || null,
          image_url || null, event_date || null, location || null,
          is_past === true || is_past === 'true',
          is_featured === true || is_featured === 'true']
@@ -131,7 +148,7 @@ export const eventsController = {
          SET title=$2, subtitle=$3, tag=$4, excerpt=$5, content=$6, image_url=$7,
              event_date=$8, location=$9, is_past=$10, is_featured=$11
          WHERE id=$1 RETURNING *`,
-        [req.params.id, title, subtitle, tag, excerpt, content, image_url,
+        [req.params.id, title, subtitle, tag, excerpt, cleanContent(content), image_url,
          event_date || null, location,
          is_past === true || is_past === 'true',
          is_featured === true || is_featured === 'true']
@@ -153,7 +170,6 @@ export const eventsController = {
     }
   },
 
-  // ── Admin: заявки на мероприятия ──────────────────────────────
   async getSignups(req, res) {
     try {
       const { status, eventId } = req.query;

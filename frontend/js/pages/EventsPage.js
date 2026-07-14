@@ -7,9 +7,11 @@ function formatDate(dateStr) {
 }
 
 async function init() {
-  const upcomingGrid = document.getElementById('events-upcoming-grid');
-  const pastGrid      = document.getElementById('events-past-grid');
-  const pastSection    = document.getElementById('events-past-section');
+  const upcomingGrid    = document.getElementById('events-upcoming-grid');
+  const pastGrid        = document.getElementById('events-past-grid');
+  const upcomingSection = document.getElementById('events-upcoming-section');
+  const pastSection     = document.getElementById('events-past-section');
+  const tabs            = document.querySelectorAll('.events-tab');
 
   let upcoming = [];
   let past     = [];
@@ -23,7 +25,7 @@ async function init() {
   }
 
   const renderCard = (ev, isPast) => `
-    <div class="article-card-full fade-in" onclick="location.href='event-detail.html?id=${ev.id}'">
+    <div class="article-card-full fade-in" onclick="location.href='event-detail.html?id=${ev.id}'" style="cursor:pointer;">
       ${ev.image_url
         ? `<img class="article-card-full__img" src="${ev.image_url}" alt="${ev.title}">`
         : `<div class="article-card-full__img" style="background:linear-gradient(135deg,#C4A882,#8B6F5E);"></div>`
@@ -35,7 +37,7 @@ async function init() {
         </div>
         <h3 class="article-card-full__title">${ev.title}</h3>
         <p class="article-card-full__excerpt">${ev.excerpt || ''}</p>
-        ${ev.location ? `<div style="font-size:12px;color:#A89080;margin-top:4px;">📍 ${ev.location}</div>` : ''}
+        ${ev.location ? `<div style="font-size:12px;color:#A89080;margin-top:4px; text-align: center;">📍 ${ev.location}</div>` : ''}
       </div>
     </div>
   `;
@@ -46,12 +48,26 @@ async function init() {
       : '<p style="padding:32px 25px;color:#A89080;font-size:13px;text-align:center;">Пока нет предстоящих мероприятий — загляните позже</p>';
   }
 
-  if (past.length && pastSection) {
-    pastSection.style.display = 'block';
-    if (pastGrid) pastGrid.innerHTML = past.map(ev => renderCard(ev, true)).join('');
+  if (pastGrid) {
+    pastGrid.innerHTML = past.length
+      ? past.map(ev => renderCard(ev, true)).join('')
+      : '<p style="padding:32px 25px;color:#A89080;font-size:13px;text-align:center;">Прошедших мероприятий пока нет</p>';
   }
+
+  // Переключение вкладок
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      tabs.forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+
+      const isUpcoming = tab.dataset.tab === 'upcoming';
+      if (upcomingSection) upcomingSection.style.display = isUpcoming ? 'block' : 'none';
+      if (pastSection)     pastSection.style.display = isUpcoming ? 'none' : 'block';
+    });
+  });
 
   new FadeInObserver();
 }
 
 init();
+

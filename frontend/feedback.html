@@ -61,50 +61,7 @@
   <div class="footer__copy">© ROMANSTORE — ГИД, 2026. Все права защищены</div>
 </footer>
 
-<script type="module">
-import { api }   from './js/core/Api.js';
-import { toast } from './js/components/Toast.js';
+<script type="module" src="js/pages/FeedbackPage.js"></script>
 
-const consentEl = document.getElementById('fb-consent');
-const submitBtn = document.getElementById('fb-submit');
-
-// Галочка разблокирует кнопку
-consentEl.addEventListener('change', () => {
-  submitBtn.disabled = !consentEl.checked;
-});
-
-submitBtn.addEventListener('click', async () => {
-  const name    = document.getElementById('fb-name').value.trim();
-  const contact = document.getElementById('fb-contact').value.trim();
-  const message = document.getElementById('fb-message').value.trim();
-
-  if (!message) {
-    toast.warn('Напишите сообщение перед отправкой');
-    return;
-  }
-  if (!consentEl.checked) {
-    toast.warn('Необходимо согласие с политикой конфиденциальности');
-    return;
-  }
-
-  submitBtn.textContent = 'Отправляем...';
-  submitBtn.disabled    = true;
-
-  try {
-    await api.submitLead({
-      firstName: name || null,
-      contact:   contact || null,
-      question:  message,
-      type:      'feedback',
-    });
-    document.getElementById('fb-form').style.display    = 'none';
-    document.getElementById('fb-success').style.display = 'block';
-  } catch (e) {
-    toast.error('Ошибка отправки. Попробуйте позже.');
-    submitBtn.textContent = 'Отправить';
-    submitBtn.disabled    = false;
-  }
-});
-</script>
 </body>
 </html>

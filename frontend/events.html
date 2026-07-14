@@ -23,24 +23,27 @@
       <p class="articles-hero__sub">Встречи, лекции и события для будущих и молодых мам</p>
     </section>
 
+    <div class="events-tabs">
+      <button class="events-tab active" data-tab="upcoming">Предстоящие</button>
+      <button class="events-tab" data-tab="past">Прошедшие</button>
+    </div>
+
     <!-- Предстоящие -->
-    <div class="articles-grid" id="events-upcoming-grid">
-      <div class="article-card-full" style="opacity:0.4;">
-        <div class="article-card-full__img"></div>
-        <div class="article-card-full__body">
-          <div style="height:12px;background:rgba(0,0,0,0.08);border-radius:6px;margin-bottom:8px;"></div>
-          <div style="height:20px;background:rgba(0,0,0,0.08);border-radius:6px;margin-bottom:8px;"></div>
-          <div style="height:40px;background:rgba(0,0,0,0.05);border-radius:6px;"></div>
+    <section id="events-upcoming-section">
+      <div class="articles-grid" id="events-upcoming-grid">
+        <div class="article-card-full" style="opacity:0.4;">
+          <div class="article-card-full__img"></div>
+          <div class="article-card-full__body">
+            <div style="height:12px;background:rgba(0,0,0,0.08);border-radius:6px;margin-bottom:8px;"></div>
+            <div style="height:20px;background:rgba(0,0,0,0.08);border-radius:6px;margin-bottom:8px;"></div>
+            <div style="height:40px;background:rgba(0,0,0,0.05);border-radius:6px;"></div>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
 
     <!-- Прошедшие / репортажи -->
     <section id="events-past-section" style="display:none; margin-top:8px;">
-      <div class="articles-preview__header" style="padding:0 20px;">
-        <h2 class="articles-preview__title">Прошедшие мероприятия</h2>
-        <p class="articles-preview_sub">Репортажи с наших встреч</p>
-      </div>
       <div class="articles-grid" id="events-past-grid"></div>
     </section>
 

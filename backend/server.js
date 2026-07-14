@@ -16,9 +16,6 @@ const app  = express();
 const PORT = process.env.PORT || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-// Если сайт стоит за nginx/облачным прокси — без этого express-rate-limit
-// видит IP прокси вместо IP реального посетителя, и лимиты перестают
-// работать (либо банят всех разом). В .env добавьте TRUST_PROXY=1.
 if (process.env.TRUST_PROXY) {
   app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : Number(process.env.TRUST_PROXY));
 }
@@ -29,7 +26,6 @@ const log = {
   error: (...args) => console.error(`[${new Date().toISOString()}] ERROR`, ...args),
 };
 
-// ── Проверка обязательных секретов ───────────────────────────────
 if (IS_PROD) {
   const missing = ['JWT_SECRET', 'ADMIN_PASSWORD', 'DB_PASSWORD']
     .filter((key) => !process.env[key]);
@@ -50,8 +46,30 @@ if (IS_PROD) {
   log.warn('JWT_SECRET не задан в .env — сгенерирован временный (только для разработки, токены слетят при перезапуске)');
 }
 
+// ── Helmet ───────────────────────────────────────────────────────
 app.use(helmet({
-  contentSecurityPolicy: IS_PROD ? {
+  contentSecurityPolicy: false, // настраиваем ниже отдельно для /admin-panel и остального сайта
+  crossOriginEmbedderPolicy: false,
+}));
+
+if (IS_PROD) {
+  // Публичная часть сайта: инлайн-скрипты вынесены в файлы (см. cookieBanner.js,
+  // FeedbackPage.js, ReviewDetailPage.js), поэтому unsafe-inline для script-src не нужен.
+  const publicCSP = helmet.contentSecurityPolicy({
+    directives: {
+      defaultSrc:  ["'self'"],
+      scriptSrc:   ["'self'", 'fonts.googleapis.com'],
+      styleSrc:    ["'self'", "'unsafe-inline'", 'fonts.googleapis.com', 'fonts.gstatic.com'],
+      fontSrc:     ["'self'", 'fonts.gstatic.com'],
+      imgSrc:      ["'self'", 'data:', 'https:'],
+      connectSrc:  ["'self'"],
+    },
+  });
+
+  // Админка: там ещё много инлайн-скриптов в каждой странице — их вынос
+  // в отдельные файлы это отдельная большая задача. Пока держим unsafe-inline
+  // только здесь, за авторизацией (JWT), а не на публичных страницах.
+  const adminCSP = helmet.contentSecurityPolicy({
     directives: {
       defaultSrc:  ["'self'"],
       scriptSrc:   ["'self'", "'unsafe-inline'", 'fonts.googleapis.com'],
@@ -60,10 +78,17 @@ app.use(helmet({
       imgSrc:      ["'self'", 'data:', 'https:'],
       connectSrc:  ["'self'"],
     },
-  } : false,
-  crossOriginEmbedderPolicy: false,
-}));
+  });
 
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/admin-panel') || req.path.startsWith('/api/admin')) {
+      return adminCSP(req, res, next);
+    }
+    return publicCSP(req, res, next);
+  });
+}
+
+// ── CORS ─────────────────────────────────────────────────────────
 const ALLOWED_ORIGINS = IS_PROD
   ? (process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean)
   : ['http://localhost:3000', 'http://localhost:5173', 'http://127.0.0.1:3000'];
