@@ -40,10 +40,10 @@ function render(r) {
              class="review-detail__doctor-card">
             <div class="review-card__doctor-avatar">
               <img 
-                src="${doctorPhoto || 'assets/images/doctor-placeholder.jpg'}" 
+                src="${doctorPhoto || 'assets/images/doctor-placeholder.svg'}" 
                 alt="${docName}" 
                 style="width: 100%; height: 100%; object-fit: cover; border-radius: 50%;"
-                onerror="this.src='assets/images/doctor-placeholder.jpg'"
+                onerror="this.onerror=null;this.src='assets/images/doctor-placeholder.svg'"
               />
             </div>
             <div>

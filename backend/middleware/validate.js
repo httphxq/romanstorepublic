@@ -7,8 +7,15 @@ function err(res, message, field = null) {
   return res.status(400).json({ error: message, field });
 }
 
+function isOptString(v, max) {
+  return v === undefined || v === null || v === '' || (typeof v === 'string' && v.length <= max);
+}
+
 export function validateLead(req, res, next) {
-  const { firstName, contact, contactMethod, type, question } = req.body;
+  const {
+    firstName, lastName, contact, contactMethod, type, question,
+    doctorId, doctorName, quizStage, quizCategories,
+  } = req.body;
 
   if (!contact || typeof contact !== 'string' || contact.trim().length < 3) {
     return err(res, 'Контакт обязателен (минимум 3 символа)', 'contact');
@@ -16,8 +23,29 @@ export function validateLead(req, res, next) {
   if (contact.length > 200) {
     return err(res, 'Контакт слишком длинный', 'contact');
   }
-  if (firstName && firstName.length > 100) {
+  if (!isOptString(firstName, 100)) {
     return err(res, 'Имя слишком длинное', 'firstName');
+  }
+  if (!isOptString(lastName, 100)) {
+    return err(res, 'Фамилия слишком длинная', 'lastName');
+  }
+  if (!isOptString(doctorName, 200)) {
+    return err(res, 'Некорректное имя врача', 'doctorName');
+  }
+  if (!isOptString(quizStage, 50)) {
+    return err(res, 'Некорректный этап', 'quizStage');
+  }
+  if (doctorId !== undefined && doctorId !== null && doctorId !== '') {
+    const n = Number(doctorId);
+    if (!Number.isInteger(n) || n <= 0) {
+      return err(res, 'Некорректный id врача', 'doctorId');
+    }
+  }
+  if (quizCategories !== undefined && quizCategories !== null) {
+    const ok = Array.isArray(quizCategories)
+      && quizCategories.length <= 20
+      && quizCategories.every(c => typeof c === 'string' && c.length <= 100);
+    if (!ok) return err(res, 'Некорректные категории опросника', 'quizCategories');
   }
   if (contactMethod && !ALLOWED_CONTACT_METHODS.includes(contactMethod)) {
     return err(res, 'Недопустимый способ связи', 'contactMethod');
@@ -25,8 +53,10 @@ export function validateLead(req, res, next) {
   if (type && !ALLOWED_LEAD_TYPES.includes(type)) {
     return err(res, 'Недопустимый тип заявки', 'type');
   }
-  if (question && question.length > 1000) {
-    return err(res, 'Вопрос слишком длинный (максимум 1000 символов)', 'question');
+  if (question !== undefined && question !== null && question !== '') {
+    if (typeof question !== 'string' || question.length > 1000) {
+      return err(res, 'Вопрос слишком длинный (максимум 1000 символов)', 'question');
+    }
   }
   next();
 }
@@ -98,12 +128,14 @@ export function validateProduct(req, res, next) {
     return err(res, 'Название слишком длинное', 'name');
   }
 
-  const p = parseFloat(price);
-  if (price === undefined || price === null || isNaN(p) || p < 0) {
-    return err(res, 'Цена обязательна и должна быть положительным числом', 'price');
+  // Цена хранится как строка (VARCHAR(50)) — в админке её вводят в свободной
+  // форме: «890 ₽», «от 1 490 ₽». Поэтому проверяем только непустоту и длину.
+  const priceStr = (typeof price === 'number' ? String(price) : price);
+  if (typeof priceStr !== 'string' || priceStr.trim().length === 0) {
+    return err(res, 'Цена обязательна', 'price');
   }
-  if (p > 100000000) {
-    return err(res, 'Цена слишком велика', 'price');
+  if (priceStr.trim().length > 50) {
+    return err(res, 'Цена слишком длинная (максимум 50 символов)', 'price');
   }
 
   if (description && description.length > 2000) {

@@ -23,7 +23,7 @@ export const productsController = {
       const { rows } = await query(
         `INSERT INTO products (name, description, price, image_url, shop_url, category)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-        [name, description || null, price, image_url || null, shop_url || null, category || null]
+        [name.trim(), description || null, String(price).trim(), image_url || null, shop_url || null, category || null]
       );
       res.json({ product: rows[0] });
     } catch (err) {
@@ -41,9 +41,10 @@ export const productsController = {
          SET name=$2, description=$3, price=$4, image_url=$5, shop_url=$6,
              category=$7, is_active=$8, sort_order=$9
          WHERE id=$1 RETURNING *`,
-        [req.params.id, name, description, price, image_url, shop_url, category,
+        [req.params.id, name.trim(), description, String(price).trim(), image_url, shop_url, category,
          is_active !== false, sort_order || 0]
       );
+      if (!rows.length) return res.status(404).json({ error: 'Товар не найден' });
       res.json({ product: rows[0] });
     } catch (err) {
       console.error(err);

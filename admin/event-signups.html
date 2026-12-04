@@ -41,7 +41,7 @@
 </div>
 
 <script type="module">
-import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
+import { adminApi, guardAdmin, sidebarHTML, escapeHtml as esc } from './js/adminApi.js';
 if (!guardAdmin()) throw new Error('not auth');
 document.getElementById('sidebar').innerHTML = sidebarHTML('event-signups');
 
@@ -65,10 +65,10 @@ async function load() {
   tbody.innerHTML = signups.map(s => `
     <tr>
       <td>${s.id}</td>
-      <td style="max-width:200px;"><b>${s.event_title || '—'}</b></td>
-      <td>${s.full_name}</td>
-      <td><code>${s.contact}</code></td>
-      <td>${methodLabel[s.contact_method] || s.contact_method || '—'}</td>
+      <td style="max-width:200px;"><b>${esc(s.event_title || '—')}</b></td>
+      <td>${esc(s.full_name)}</td>
+      <td><code>${esc(s.contact)}</code></td>
+      <td>${esc(methodLabel[s.contact_method] || s.contact_method || '—')}</td>
       <td style="font-size:12px;color:#A89080;">${new Date(s.created_at).toLocaleString('ru', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}</td>
       <td>
         <select class="status-select" data-id="${s.id}">

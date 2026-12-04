@@ -10,10 +10,24 @@
  * 5. Вставьте оба значения в файл .env
  */
 
-const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-const CHAT_ID   = process.env.TELEGRAM_CHAT_ID;
+/**
+ * Экранирует текст для parse_mode: 'HTML'. Любые данные от пользователя
+ * (имя, вопрос, контакт) обязательно прогонять через эту функцию: иначе
+ * символ «<» в заявке ломает разметку и Telegram отклоняет сообщение (400).
+ */
+export function escapeTelegramHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
 
 export async function sendTelegramMessage(text) {
+  // Читаем переменные при вызове, а не при импорте модуля: так не зависим
+  // от того, успел ли dotenv.config() отработать раньше.
+  const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+  const CHAT_ID   = process.env.TELEGRAM_CHAT_ID;
+
   if (!BOT_TOKEN || !CHAT_ID) {
     console.log('[Telegram] Не настроен — сообщение не отправлено');
     return;
@@ -39,17 +53,18 @@ export async function sendTelegramMessage(text) {
 }
 
 export function formatLeadMessage(lead) {
+  const e = escapeTelegramHtml;
   const method = { phone: '📞 Телефон', telegram: '✈️ Telegram', whatsapp: '💬 WhatsApp' };
   const type   = { book: '📅 Запись к врачу', question: '❓ Вопрос', feedback: '📝 Отзыв' };
 
   return `
 🌸 <b>Новая заявка — ROMANSTORE ГИД</b>
 
-<b>Тип:</b> ${type[lead.type] || lead.type}
-<b>Имя:</b> ${[lead.first_name, lead.last_name].filter(Boolean).join(' ') || '—'}
-<b>Контакт:</b> ${method[lead.contact_method] || lead.contact_method || '—'}: <code>${lead.contact}</code>
-${lead.doctor_name ? `<b>Врач:</b> ${lead.doctor_name}` : ''}
-${lead.question ? `<b>Вопрос:</b> ${lead.question}` : ''}
-${lead.quiz_stage ? `<b>Этап (опросник):</b> ${lead.quiz_stage}` : ''}
+<b>Тип:</b> ${e(type[lead.type] || lead.type)}
+<b>Имя:</b> ${e([lead.first_name, lead.last_name].filter(Boolean).join(' ') || '—')}
+<b>Контакт:</b> ${e(method[lead.contact_method] || lead.contact_method || '—')}: <code>${e(lead.contact)}</code>
+${lead.doctor_name ? `<b>Врач:</b> ${e(lead.doctor_name)}` : ''}
+${lead.question ? `<b>Вопрос:</b> ${e(lead.question)}` : ''}
+${lead.quiz_stage ? `<b>Этап (опросник):</b> ${e(lead.quiz_stage)}` : ''}
   `.trim();
 }

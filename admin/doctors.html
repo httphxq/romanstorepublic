@@ -110,6 +110,13 @@
         <label class="form-label">Активен до</label>
         <input class="form-input" type="date" id="d-active-until" />
       </div>
+      <div class="form-group" style="grid-column:1/-1">
+        <label class="checkbox-item">
+          <input type="checkbox" id="d-active" checked />
+          Показывать на сайте
+        </label>
+        <div class="hint">Снимите галочку, чтобы скрыть врача. Если «Активен до» уже прошла, на сайте врач тоже не виден.</div>
+      </div>
 
       <div class="form-group" style="grid-column:1/-1">
         <div class="section-label">На каком этапе поможет</div>
@@ -144,7 +151,7 @@
 </div>
 
 <script type="module">
-import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
+import { adminApi, guardAdmin, sidebarHTML, escapeHtml as esc } from './js/adminApi.js';
 if (!guardAdmin()) throw new Error('not auth');
 document.getElementById('sidebar').innerHTML = sidebarHTML('doctors');
 
@@ -166,20 +173,20 @@ async function loadDictionaries() {
   document.getElementById('life-stages-checkboxes').innerHTML = allLifeStages.map(ls => `
     <label class="checkbox-item">
       <input type="checkbox" name="life_stage" value="${ls.id}" />
-      ${ls.name}
+      ${esc(ls.name)}
     </label>
   `).join('');
 
   const specSel = document.getElementById('spec-select');
   specSel.innerHTML = '<option value="">Выбрать из существующих...</option>' +
-    allSpecs.map(s => `<option value="${s.id}" data-name="${s.name}">${s.name}</option>`).join('');
+    allSpecs.map(s => `<option value="${s.id}" data-name="${esc(s.name)}">${esc(s.name)}</option>`).join('');
 }
 
 // ── Рендер тегов ────────────────────────────────────────────────
 window.renderTags = function(containerId, items, removeCallback) {
   const el = document.getElementById(containerId);
   el.innerHTML = items.map((item, i) => `
-    <span class="tag">${item.name}<button onclick="${removeCallback}(${i})" title="Удалить">✕</button></span>
+    <span class="tag">${esc(item.name)}<button onclick="${removeCallback}(${i})" title="Удалить">✕</button></span>
   `).join('');
 }
 
@@ -205,7 +212,7 @@ window.addSpecNew = async () => {
     const s = res.specialization;
     allSpecs.push(s);
     document.getElementById('spec-select').innerHTML +=
-      `<option value="${s.id}" data-name="${s.name}">${s.name}</option>`;
+      `<option value="${s.id}" data-name="${esc(s.name)}">${esc(s.name)}</option>`;
     if (!selectedSpecs.find(x => x.id === s.id)) {
       selectedSpecs.push({ id: s.id, name: s.name });
       renderTags('specializations-tags', selectedSpecs, 'removeSpec');
@@ -220,11 +227,16 @@ window.removeSpec = (i) => {
 };
 
 // ── Таблица врачей ───────────────────────────────────────────────
+let doctorsById = new Map();
+
 async function load() {
   const data = await adminApi.getDoctors();
   const doctors = data?.doctors || [];
+  doctorsById = new Map(doctors.map(d => [Number(d.id), d]));
+  const hiddenCount = doctors.filter(d => !d.is_active).length;
   document.getElementById('doctors-count').textContent =
-    `Всего: ${doctors.length} (Featured: ${doctors.filter(d => d.tier === 'featured').length})`;
+    `Всего: ${doctors.length} (Featured: ${doctors.filter(d => d.tier === 'featured').length}, скрыто: ${hiddenCount})`;
+  const today = new Date(new Date().toDateString());
 
   const tbody = document.getElementById('doctors-tbody');
   if (!doctors.length) {
@@ -235,25 +247,33 @@ async function load() {
   tbody.innerHTML = doctors.map(d => `
     <tr>
       <td>${d.photo_url
-        ? `<img src="${d.photo_url}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;">`
+        ? `<img src="${esc(d.photo_url)}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;">`
         : '<div style="width:40px;height:40px;border-radius:50%;background:#F0E8DF;display:flex;align-items:center;justify-content:center;font-size:18px;">👩‍⚕️</div>'
       }</td>
-      <td><b>${d.name}</b></td>
-      <td style="font-size:12px;">${(d.specialization_names || []).filter(Boolean).join(', ') || '—'}</td>
-      <td style="font-size:12px;color:#A89080;">${(d.life_stage_names || []).filter(Boolean).join(', ') || '—'}</td>
+      <td><b>${esc(d.name)}</b></td>
+      <td style="font-size:12px;">${esc((d.specialization_names || []).filter(Boolean).join(', ') || '—')}</td>
+      <td style="font-size:12px;color:#A89080;">${esc((d.life_stage_names || []).filter(Boolean).join(', ') || '—')}</td>
       <td><span class="badge ${d.tier === 'featured' ? 'badge-featured' : 'badge-standard'}">
         ${d.tier === 'featured' ? '⭐ Featured' : 'Standard'}
       </span></td>
-      <td><span class="badge ${d.is_active ? 'badge-featured' : 'badge-standard'}">
-        ${d.is_active ? 'Активен' : 'Скрыт'}
+      <td><span class="badge ${d.is_active && !(d.active_until && new Date(d.active_until) < today) ? 'badge-featured' : 'badge-standard'}">
+        ${!d.is_active ? 'Скрыт' : (d.active_until && new Date(d.active_until) < today ? 'Срок истёк' : 'Активен')}
       </span></td>
       <td style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn-edit" onclick='openEditModal(${JSON.stringify(d).replace(/'/g,"&#39;")})'>Ред.</button>
+        <button class="btn-edit" data-edit-id="${d.id}">Ред.</button>
         <button class="btn-delete" onclick="deleteDoctor(${d.id})">Удалить</button>
       </td>
     </tr>
   `).join('');
 
+  // Данные врача берём из Map, а не из атрибута onclick: так их содержимое
+  // не может «выпрыгнуть» из HTML-атрибута.
+  tbody.querySelectorAll('[data-edit-id]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const d = doctorsById.get(Number(btn.dataset.editId));
+      if (d) window.openEditModal(d);
+    });
+  });
 }
 
 // ── Форма ────────────────────────────────────────────────────────
@@ -264,6 +284,7 @@ function clearForm() {
   document.getElementById('d-spec').value = 'Врач';
   document.getElementById('d-tier').value = 'standard';
   document.getElementById('d-active-until').value = '';
+  document.getElementById('d-active').checked = true;
   document.getElementById('d-id').value = '';
   document.getElementById('modal-error').textContent = '';
 
@@ -296,6 +317,7 @@ window.openEditModal = (d) => {
   document.getElementById('d-tier').value    = d.tier || 'standard';
   document.getElementById('d-active-until').value = d.active_until
     ? new Date(d.active_until).toISOString().split('T')[0] : '';
+  document.getElementById('d-active').checked = d.is_active !== false;
 
   if (Array.isArray(d.life_stage_ids)) {
     d.life_stage_ids.forEach(id => {
@@ -347,7 +369,7 @@ window.saveDoctor = async () => {
     education:       document.getElementById('d-edu').value.trim() || null,
     tier:            document.getElementById('d-tier').value,
     active_until:    document.getElementById('d-active-until').value || null,
-    is_active:       true,
+    is_active:       document.getElementById('d-active').checked,
     life_stage_ids:  lifeStageIds,
     specialization_ids: selectedSpecs.map(s => s.id),
   };

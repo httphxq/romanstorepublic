@@ -62,6 +62,7 @@ router.get('/admin/leads',                    adminAuth, leadsController.getAll)
 router.patch('/admin/leads/:id/status',       adminAuth, validateLeadStatus, leadsController.updateStatus);
 
 // ── Admin: Врачи ─────────────────────────────────────────────────
+router.get('/admin/doctors',                  adminAuth, doctorsController.adminGetAll);
 router.post('/admin/doctors',                 adminAuth, validateDoctor, doctorsController.create);
 router.put('/admin/doctors/:id',              adminAuth, validateDoctor, doctorsController.update);
 router.delete('/admin/doctors/:id',           adminAuth, doctorsController.remove);

@@ -1,5 +1,5 @@
 import { query } from '../config/db.js';
-import { sendTelegramMessage } from '../services/telegram.js';
+import { sendTelegramMessage, escapeTelegramHtml } from '../services/telegram.js';
 import sanitizeHtml from 'sanitize-html';
 
 const SANITIZE_OPTIONS = {
@@ -85,9 +85,9 @@ export const eventsController = {
       sendTelegramMessage(`
 🎉 <b>Новая запись на мероприятие — ROMANSTORE ГИД</b>
 
-<b>Мероприятие:</b> ${event.title}
-<b>Имя:</b> ${signup.full_name}
-<b>Контакт:</b> ${methodLabel[signup.contact_method] || signup.contact_method || '—'}: <code>${signup.contact}</code>
+<b>Мероприятие:</b> ${escapeTelegramHtml(event.title)}
+<b>Имя:</b> ${escapeTelegramHtml(signup.full_name)}
+<b>Контакт:</b> ${escapeTelegramHtml(methodLabel[signup.contact_method] || signup.contact_method || '—')}: <code>${escapeTelegramHtml(signup.contact)}</code>
       `.trim()).catch(console.error);
 
       res.json({ success: true, signup });

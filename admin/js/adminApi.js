@@ -1,3 +1,14 @@
+/**
+ * Экранирует строку для безопасной вставки в HTML (innerHTML / атрибуты).
+ * ВСЕ данные из БД, которые попадают в шаблон, надо оборачивать в escapeHtml —
+ * особенно заявки: их поля вводят анонимные посетители сайта.
+ */
+export function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch]));
+}
+
 export class AdminApi {
   constructor() { this.base = '/api'; }
 
@@ -29,7 +40,7 @@ export class AdminApi {
   updateLeadStatus(id, s) { return this.req('PATCH', `/admin/leads/${id}/status`, { status: s }); }
 
   // Врачи
-  getDoctors()            { return this.req('GET', '/doctors?limit=200'); }
+  getDoctors()            { return this.req('GET', '/admin/doctors'); }
   createDoctor(data)      { return this.req('POST', '/admin/doctors', data); }
   updateDoctor(id, data)  { return this.req('PUT', `/admin/doctors/${id}`, data); }
   deleteDoctor(id)        { return this.req('DELETE', `/admin/doctors/${id}`); }

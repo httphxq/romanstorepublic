@@ -65,7 +65,7 @@
 </div>
 
 <script type="module">
-import { adminApi, guardAdmin, sidebarHTML } from './js/adminApi.js';
+import { adminApi, guardAdmin, sidebarHTML, escapeHtml as esc } from './js/adminApi.js';
 if (!guardAdmin()) throw new Error('not auth');
 document.getElementById('sidebar').innerHTML = sidebarHTML('leads');
 
@@ -91,16 +91,16 @@ async function load() {
   tbody.innerHTML = leads.map(l => `
     <tr style="cursor:pointer;" onclick="openLeadModal(${l.id})">
       <td>${l.id}</td>
-      <td><b>${[l.first_name, l.last_name].filter(Boolean).join(' ') || '—'}</b></td>
+      <td><b>${esc([l.first_name, l.last_name].filter(Boolean).join(' ') || '—')}</b></td>
       <td>
-        <div style="font-size:11px;color:#A89080;">${CONTACT_METHOD[l.contact_method] || l.contact_method || ''}</div>
-        <b>${l.contact}</b>
+        <div style="font-size:11px;color:#A89080;">${esc(CONTACT_METHOD[l.contact_method] || l.contact_method || '')}</div>
+        <b>${esc(l.contact)}</b>
       </td>
-      <td>${l.doctor_name || '<span style="opacity:.4">—</span>'}</td>
-      <td>${TYPE[l.type] || l.type}</td>
+      <td>${l.doctor_name ? esc(l.doctor_name) : '<span style="opacity:.4">—</span>'}</td>
+      <td>${esc(TYPE[l.type] || l.type)}</td>
       <td>
         <span class="badge ${STATUS_CLASS[l.status] || ''}">
-          ${STATUS_LABELS[l.status] || l.status}
+          ${esc(STATUS_LABELS[l.status] || l.status)}
         </span>
       </td>
       <td style="white-space:nowrap;">
@@ -146,7 +146,7 @@ window.openLeadModal = async (id) => {
   document.getElementById('lead-modal-content').innerHTML = rows.map(([label, value]) => `
     <div style="border-bottom:1px solid #F0E8DF;padding-bottom:10px;">
       <div style="font-size:11px;font-weight:600;color:#A89080;margin-bottom:3px;">${label}</div>
-      <div style="font-size:14px;color:#3D2B1F;line-height:1.5;">${value}</div>
+      <div style="font-size:14px;color:#3D2B1F;line-height:1.5;">${esc(value)}</div>
     </div>
   `).join('');
 

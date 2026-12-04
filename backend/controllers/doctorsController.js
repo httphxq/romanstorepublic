@@ -57,6 +57,25 @@ export const doctorsController = {
     }
   },
 
+  // Админ: ВСЕ врачи, включая скрытых и с истёкшей подпиской.
+  // Публичный getAll их отфильтровывает, поэтому админка не могла их ни увидеть,
+  // ни продлить / вернуть на сайт.
+  async adminGetAll(req, res) {
+    try {
+      const { rows } = await query(
+        `${SELECT_WITH_RELATIONS}
+         GROUP BY d.id
+         ORDER BY d.is_active DESC,
+                  CASE WHEN d.tier='featured' THEN 0 ELSE 1 END,
+                  d.sort_order DESC, d.created_at DESC`
+      );
+      res.json({ doctors: rows.map(formatDoctor) });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Ошибка сервера' });
+    }
+  },
+
   async getById(req, res) {
     try {
       const { rows } = await query(
